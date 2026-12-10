@@ -1,17 +1,70 @@
-# receipt_vault_v2
+# ReceiptVault
 
-A new Flutter project.
+ReceiptVault is a cross-platform Flutter app for personal, business, and family
+receipt analytics. Its visual identity uses Interac Gold and a light Material 3
+design. The splash screen introduces the app and then opens the dashboard.
 
-## Getting Started
+## Requirements
 
-This project is a starting point for a Flutter application.
+- Flutter SDK compatible with Dart `^3.14.2`
+- Android Studio and Android SDK for Android builds
+- Xcode on macOS for iOS builds
+- A modern browser for Web
 
-A few resources to get you started if this is your first Flutter project:
+## Run the app
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```shell
+flutter pub get
+flutter run
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Choose a connected device or browser with `flutter devices`, then pass its ID
+with `flutter run -d <device-id>` if needed.
+
+## Build
+
+```shell
+flutter build apk
+flutter build ios
+flutter build web
+```
+
+Building iOS requires macOS and Xcode.
+
+## Verify
+
+```shell
+flutter analyze
+flutter test
+```
+
+## Project structure
+
+```text
+lib/
+  app/                 Theme and GoRouter configuration
+  core/                Shared application infrastructure
+  data/                Data sources and repository implementations
+  domain/              Domain models and use cases
+  features/
+    splash/
+      presentation/    Splash screen
+```
+
+The dashboard, receipts, analytics, and settings routes currently use
+placeholder screens. The core folders are scaffolding for upcoming features.
+
+## Dependencies
+
+- `flutter_riverpod` for state management
+- `go_router` for navigation
+- `fl_chart` for analytics charts
+- `image_picker` for receipt image selection
+- `google_mlkit_text_recognition` for on-device text recognition
+- `intl` for localization and currency/date formatting
+- `uuid` for unique identifiers
+
+`google_mlkit_text_recognition` uses native ML Kit integrations and is intended
+for Android and iOS; it does not provide Web OCR. Keep platform-specific OCR
+implementation out of shared UI code and provide a separate Web-compatible
+approach if OCR is required in the browser.
