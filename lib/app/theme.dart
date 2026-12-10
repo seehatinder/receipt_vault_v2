@@ -78,8 +78,8 @@ abstract final class AppTheme {
       linearTrackColor: AppColors.primaryContainer,
     ),
     textTheme: ThemeData.light().textTheme.apply(
-          bodyColor: AppColors.onPrimary,
-          displayColor: AppColors.onPrimary,
-        ),
+      bodyColor: AppColors.onPrimary,
+      displayColor: AppColors.onPrimary,
+    ),
   );
 }
