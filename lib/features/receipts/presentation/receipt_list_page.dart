@@ -57,8 +57,7 @@ class _ReceiptListPageState extends ConsumerState<ReceiptListPage> {
   }
 
   Future<void> _confirmMoveToTrash(String receiptId) async {
-    final retentionDays =
-        ref.read(trashRetentionDaysProvider).valueOrNull ?? 30;
+    final retentionDays = ref.read(trashRetentionDaysProvider);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(

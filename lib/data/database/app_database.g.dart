@@ -4421,8 +4421,43 @@ class $AppSettingsTable extends AppSettings
     requiredDuringInsert: false,
     defaultValue: const Constant(30),
   );
+  static const VerificationMeta _autoSaveReceiptMeta = const VerificationMeta(
+    'autoSaveReceipt',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, trashRetentionDays];
+  late final GeneratedColumn<bool> autoSaveReceipt = GeneratedColumn<bool>(
+    'auto_save_receipt',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("auto_save_receipt" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _multiReceiptScanMeta = const VerificationMeta(
+    'multiReceiptScan',
+  );
+  @override
+  late final GeneratedColumn<bool> multiReceiptScan = GeneratedColumn<bool>(
+    'multi_receipt_scan',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("multi_receipt_scan" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    trashRetentionDays,
+    autoSaveReceipt,
+    multiReceiptScan,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -4447,6 +4482,24 @@ class $AppSettingsTable extends AppSettings
         ),
       );
     }
+    if (data.containsKey('auto_save_receipt')) {
+      context.handle(
+        _autoSaveReceiptMeta,
+        autoSaveReceipt.isAcceptableOrUnknown(
+          data['auto_save_receipt']!,
+          _autoSaveReceiptMeta,
+        ),
+      );
+    }
+    if (data.containsKey('multi_receipt_scan')) {
+      context.handle(
+        _multiReceiptScanMeta,
+        multiReceiptScan.isAcceptableOrUnknown(
+          data['multi_receipt_scan']!,
+          _multiReceiptScanMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -4464,6 +4517,14 @@ class $AppSettingsTable extends AppSettings
         DriftSqlType.int,
         data['${effectivePrefix}trash_retention_days'],
       )!,
+      autoSaveReceipt: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}auto_save_receipt'],
+      )!,
+      multiReceiptScan: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}multi_receipt_scan'],
+      )!,
     );
   }
 
@@ -4476,12 +4537,21 @@ class $AppSettingsTable extends AppSettings
 class AppSetting extends DataClass implements Insertable<AppSetting> {
   final int id;
   final int trashRetentionDays;
-  const AppSetting({required this.id, required this.trashRetentionDays});
+  final bool autoSaveReceipt;
+  final bool multiReceiptScan;
+  const AppSetting({
+    required this.id,
+    required this.trashRetentionDays,
+    required this.autoSaveReceipt,
+    required this.multiReceiptScan,
+  });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['id'] = Variable<int>(id);
     map['trash_retention_days'] = Variable<int>(trashRetentionDays);
+    map['auto_save_receipt'] = Variable<bool>(autoSaveReceipt);
+    map['multi_receipt_scan'] = Variable<bool>(multiReceiptScan);
     return map;
   }
 
@@ -4489,6 +4559,8 @@ class AppSetting extends DataClass implements Insertable<AppSetting> {
     return AppSettingsCompanion(
       id: Value(id),
       trashRetentionDays: Value(trashRetentionDays),
+      autoSaveReceipt: Value(autoSaveReceipt),
+      multiReceiptScan: Value(multiReceiptScan),
     );
   }
 
@@ -4500,6 +4572,8 @@ class AppSetting extends DataClass implements Insertable<AppSetting> {
     return AppSetting(
       id: serializer.fromJson<int>(json['id']),
       trashRetentionDays: serializer.fromJson<int>(json['trashRetentionDays']),
+      autoSaveReceipt: serializer.fromJson<bool>(json['autoSaveReceipt']),
+      multiReceiptScan: serializer.fromJson<bool>(json['multiReceiptScan']),
     );
   }
   @override
@@ -4508,12 +4582,21 @@ class AppSetting extends DataClass implements Insertable<AppSetting> {
     return <String, dynamic>{
       'id': serializer.toJson<int>(id),
       'trashRetentionDays': serializer.toJson<int>(trashRetentionDays),
+      'autoSaveReceipt': serializer.toJson<bool>(autoSaveReceipt),
+      'multiReceiptScan': serializer.toJson<bool>(multiReceiptScan),
     };
   }
 
-  AppSetting copyWith({int? id, int? trashRetentionDays}) => AppSetting(
+  AppSetting copyWith({
+    int? id,
+    int? trashRetentionDays,
+    bool? autoSaveReceipt,
+    bool? multiReceiptScan,
+  }) => AppSetting(
     id: id ?? this.id,
     trashRetentionDays: trashRetentionDays ?? this.trashRetentionDays,
+    autoSaveReceipt: autoSaveReceipt ?? this.autoSaveReceipt,
+    multiReceiptScan: multiReceiptScan ?? this.multiReceiptScan,
   );
   AppSetting copyWithCompanion(AppSettingsCompanion data) {
     return AppSetting(
@@ -4521,6 +4604,12 @@ class AppSetting extends DataClass implements Insertable<AppSetting> {
       trashRetentionDays: data.trashRetentionDays.present
           ? data.trashRetentionDays.value
           : this.trashRetentionDays,
+      autoSaveReceipt: data.autoSaveReceipt.present
+          ? data.autoSaveReceipt.value
+          : this.autoSaveReceipt,
+      multiReceiptScan: data.multiReceiptScan.present
+          ? data.multiReceiptScan.value
+          : this.multiReceiptScan,
     );
   }
 
@@ -4528,50 +4617,69 @@ class AppSetting extends DataClass implements Insertable<AppSetting> {
   String toString() {
     return (StringBuffer('AppSetting(')
           ..write('id: $id, ')
-          ..write('trashRetentionDays: $trashRetentionDays')
+          ..write('trashRetentionDays: $trashRetentionDays, ')
+          ..write('autoSaveReceipt: $autoSaveReceipt, ')
+          ..write('multiReceiptScan: $multiReceiptScan')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, trashRetentionDays);
+  int get hashCode =>
+      Object.hash(id, trashRetentionDays, autoSaveReceipt, multiReceiptScan);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is AppSetting &&
           other.id == this.id &&
-          other.trashRetentionDays == this.trashRetentionDays);
+          other.trashRetentionDays == this.trashRetentionDays &&
+          other.autoSaveReceipt == this.autoSaveReceipt &&
+          other.multiReceiptScan == this.multiReceiptScan);
 }
 
 class AppSettingsCompanion extends UpdateCompanion<AppSetting> {
   final Value<int> id;
   final Value<int> trashRetentionDays;
+  final Value<bool> autoSaveReceipt;
+  final Value<bool> multiReceiptScan;
   const AppSettingsCompanion({
     this.id = const Value.absent(),
     this.trashRetentionDays = const Value.absent(),
+    this.autoSaveReceipt = const Value.absent(),
+    this.multiReceiptScan = const Value.absent(),
   });
   AppSettingsCompanion.insert({
     this.id = const Value.absent(),
     this.trashRetentionDays = const Value.absent(),
+    this.autoSaveReceipt = const Value.absent(),
+    this.multiReceiptScan = const Value.absent(),
   });
   static Insertable<AppSetting> custom({
     Expression<int>? id,
     Expression<int>? trashRetentionDays,
+    Expression<bool>? autoSaveReceipt,
+    Expression<bool>? multiReceiptScan,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (trashRetentionDays != null)
         'trash_retention_days': trashRetentionDays,
+      if (autoSaveReceipt != null) 'auto_save_receipt': autoSaveReceipt,
+      if (multiReceiptScan != null) 'multi_receipt_scan': multiReceiptScan,
     });
   }
 
   AppSettingsCompanion copyWith({
     Value<int>? id,
     Value<int>? trashRetentionDays,
+    Value<bool>? autoSaveReceipt,
+    Value<bool>? multiReceiptScan,
   }) {
     return AppSettingsCompanion(
       id: id ?? this.id,
       trashRetentionDays: trashRetentionDays ?? this.trashRetentionDays,
+      autoSaveReceipt: autoSaveReceipt ?? this.autoSaveReceipt,
+      multiReceiptScan: multiReceiptScan ?? this.multiReceiptScan,
     );
   }
 
@@ -4584,6 +4692,12 @@ class AppSettingsCompanion extends UpdateCompanion<AppSetting> {
     if (trashRetentionDays.present) {
       map['trash_retention_days'] = Variable<int>(trashRetentionDays.value);
     }
+    if (autoSaveReceipt.present) {
+      map['auto_save_receipt'] = Variable<bool>(autoSaveReceipt.value);
+    }
+    if (multiReceiptScan.present) {
+      map['multi_receipt_scan'] = Variable<bool>(multiReceiptScan.value);
+    }
     return map;
   }
 
@@ -4591,7 +4705,9 @@ class AppSettingsCompanion extends UpdateCompanion<AppSetting> {
   String toString() {
     return (StringBuffer('AppSettingsCompanion(')
           ..write('id: $id, ')
-          ..write('trashRetentionDays: $trashRetentionDays')
+          ..write('trashRetentionDays: $trashRetentionDays, ')
+          ..write('autoSaveReceipt: $autoSaveReceipt, ')
+          ..write('multiReceiptScan: $multiReceiptScan')
           ..write(')'))
         .toString();
   }
@@ -7980,11 +8096,15 @@ typedef $$AppSettingsTableCreateCompanionBuilder =
     AppSettingsCompanion Function({
       Value<int> id,
       Value<int> trashRetentionDays,
+      Value<bool> autoSaveReceipt,
+      Value<bool> multiReceiptScan,
     });
 typedef $$AppSettingsTableUpdateCompanionBuilder =
     AppSettingsCompanion Function({
       Value<int> id,
       Value<int> trashRetentionDays,
+      Value<bool> autoSaveReceipt,
+      Value<bool> multiReceiptScan,
     });
 
 class $$AppSettingsTableFilterComposer
@@ -8003,6 +8123,16 @@ class $$AppSettingsTableFilterComposer
 
   ColumnFilters<int> get trashRetentionDays => $composableBuilder(
     column: $table.trashRetentionDays,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get autoSaveReceipt => $composableBuilder(
+    column: $table.autoSaveReceipt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get multiReceiptScan => $composableBuilder(
+    column: $table.multiReceiptScan,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -8025,6 +8155,16 @@ class $$AppSettingsTableOrderingComposer
     column: $table.trashRetentionDays,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get autoSaveReceipt => $composableBuilder(
+    column: $table.autoSaveReceipt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get multiReceiptScan => $composableBuilder(
+    column: $table.multiReceiptScan,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$AppSettingsTableAnnotationComposer
@@ -8041,6 +8181,16 @@ class $$AppSettingsTableAnnotationComposer
 
   GeneratedColumn<int> get trashRetentionDays => $composableBuilder(
     column: $table.trashRetentionDays,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get autoSaveReceipt => $composableBuilder(
+    column: $table.autoSaveReceipt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get multiReceiptScan => $composableBuilder(
+    column: $table.multiReceiptScan,
     builder: (column) => column,
   );
 }
@@ -8078,17 +8228,25 @@ class $$AppSettingsTableTableManager
               ({
                 Value<int> id = const Value.absent(),
                 Value<int> trashRetentionDays = const Value.absent(),
+                Value<bool> autoSaveReceipt = const Value.absent(),
+                Value<bool> multiReceiptScan = const Value.absent(),
               }) => AppSettingsCompanion(
                 id: id,
                 trashRetentionDays: trashRetentionDays,
+                autoSaveReceipt: autoSaveReceipt,
+                multiReceiptScan: multiReceiptScan,
               ),
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
                 Value<int> trashRetentionDays = const Value.absent(),
+                Value<bool> autoSaveReceipt = const Value.absent(),
+                Value<bool> multiReceiptScan = const Value.absent(),
               }) => AppSettingsCompanion.insert(
                 id: id,
                 trashRetentionDays: trashRetentionDays,
+                autoSaveReceipt: autoSaveReceipt,
+                multiReceiptScan: multiReceiptScan,
               ),
           withReferenceMapper: (p0) => p0
               .map((e) => (e.readTable(table), BaseReferences(db, table, e)))

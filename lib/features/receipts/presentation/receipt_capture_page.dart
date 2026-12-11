@@ -10,11 +10,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:receipt_vault_v2/app/theme.dart';
+import 'package:receipt_vault_v2/data/database/app_database.dart';
 import 'package:receipt_vault_v2/data/providers.dart';
 import 'package:receipt_vault_v2/data/services/receipt_edge_crop_service.dart';
 import 'package:receipt_vault_v2/data/services/receipt_ocr_service.dart';
 import 'package:receipt_vault_v2/features/receipts/presentation/receipt_edge_adjust_page.dart';
 import 'package:receipt_vault_v2/features/receipts/presentation/save_receipt_modal.dart';
+import 'package:receipt_vault_v2/features/settings/presentation/settings_drawer.dart';
+import 'package:uuid/uuid.dart';
 
 class ReceiptCapturePage extends ConsumerStatefulWidget {
   const ReceiptCapturePage({super.key});
@@ -37,16 +40,29 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
   bool _isCapturing = false;
   bool _cameraInitializing = false;
   bool _autoCrop = true;
+  bool _autoSave = false;
+  bool _multiScan = false;
   bool _isAnalyzingFrame = false;
   DateTime _lastFrameAnalyzedAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastLiveEdgeAt = DateTime.fromMillisecondsSinceEpoch(0);
   List<Offset>? _liveCorners;
+  int? _autoCaptureSecondsRemaining;
+  Timer? _autoCaptureTimer;
   _CaptureMode _captureMode = _CaptureMode.single;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final autoSaveVal = ref.read(autoSaveReceiptProvider).valueOrNull ?? false;
+      final multiScanVal = ref.read(multiReceiptScanProvider).valueOrNull ?? false;
+      setState(() {
+        _autoSave = autoSaveVal;
+        _multiScan = multiScanVal;
+      });
+    });
     unawaited(_initializeCamera());
   }
 
@@ -98,6 +114,7 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
+      _cancelAutoCaptureTimer();
       final controller = _cameraController;
       _cameraController = null;
       if (mounted) setState(() {});
@@ -110,6 +127,7 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
 
   @override
   void dispose() {
+    _cancelAutoCaptureTimer();
     WidgetsBinding.instance.removeObserver(this);
     final controller = _cameraController;
     _cameraController = null;
@@ -118,6 +136,7 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
   }
 
   Future<void> _disposeCamera(CameraController controller) async {
+    _cancelAutoCaptureTimer();
     try {
       if (controller.value.isStreamingImages) {
         await controller.stopImageStream();
@@ -146,8 +165,9 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
   }
 
   Future<void> _stopLiveEdgeStream([CameraController? target]) async {
+    _cancelAutoCaptureTimer();
     final controller = target ?? _cameraController;
-    if (controller != null && controller.value.isStreamingImages) {
+    if (controller != null && controller.value.isInitialized && controller.value.isStreamingImages) {
       try {
         await controller.stopImageStream();
       } catch (error) {
@@ -159,11 +179,67 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
     if (mounted) setState(() => _liveCorners = null);
   }
 
+  void _startAutoCaptureCountdownIfNeeded() {
+    if (_autoCaptureTimer != null || _isCapturing || _processing) return;
+    if (_captureMode == _CaptureMode.multiple && _capturedSegments.length >= 4) {
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        _autoCaptureSecondsRemaining = 3;
+      });
+    }
+    _autoCaptureTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final current = _autoCaptureSecondsRemaining;
+      if (current == null || current <= 1) {
+        timer.cancel();
+        _autoCaptureTimer = null;
+        if (mounted) {
+          setState(() {
+            _autoCaptureSecondsRemaining = null;
+          });
+        }
+        _triggerAutoCapture();
+      } else {
+        if (mounted) {
+          setState(() {
+            _autoCaptureSecondsRemaining = current - 1;
+          });
+        }
+      }
+    });
+  }
+
+  void _cancelAutoCaptureTimer() {
+    _autoCaptureTimer?.cancel();
+    _autoCaptureTimer = null;
+    if (_autoCaptureSecondsRemaining != null && mounted) {
+      setState(() {
+        _autoCaptureSecondsRemaining = null;
+      });
+    }
+  }
+
+  void _triggerAutoCapture() {
+    if (_isCapturing || _processing) return;
+    if (_captureMode == _CaptureMode.single) {
+      unawaited(_captureSinglePicture(isAutoCapture: true));
+    } else if (_captureMode == _CaptureMode.multiple) {
+      unawaited(_captureMultiplePicture(isAutoCapture: true));
+    }
+  }
+
   void _analyzeLiveFrame(CameraImage image) {
     final now = DateTime.now();
     if (!_autoCrop ||
         _isAnalyzingFrame ||
-        now.difference(_lastFrameAnalyzedAt).inMilliseconds < 400) {
+        _isCapturing ||
+        _processing ||
+        now.difference(_lastFrameAnalyzedAt).inMilliseconds < 300) {
       return;
     }
     _isAnalyzingFrame = true;
@@ -184,15 +260,20 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
         image,
         rotationDegrees: rotation,
       );
+
       if (detected == null) {
+        _cancelAutoCaptureTimer();
         if (_liveCorners != null &&
-            now.difference(_lastLiveEdgeAt).inMilliseconds > 1200 &&
+            now.difference(_lastLiveEdgeAt).inMilliseconds > 800 &&
             mounted) {
           setState(() => _liveCorners = null);
         }
         return;
       }
+
       _lastLiveEdgeAt = now;
+      _startAutoCaptureCountdownIfNeeded();
+
       final previous = _liveCorners;
       final smoothed = previous == null || previous.length != detected.length
           ? detected
@@ -211,11 +292,30 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
 
   Future<void> _setAutoCrop(bool enabled) async {
     if (_autoCrop == enabled) return;
+    _cancelAutoCaptureTimer();
     setState(() => _autoCrop = enabled);
     if (enabled) {
       await _startLiveEdgeStream();
     } else {
       await _stopLiveEdgeStream();
+    }
+  }
+
+  Future<void> _toggleAutoSave(bool value) async {
+    setState(() => _autoSave = value);
+    try {
+      await ref.read(receiptRepositoryProvider).updateAutoSaveReceipt(value);
+    } catch (error) {
+      debugPrint('Could not update auto-save setting: $error');
+    }
+  }
+
+  Future<void> _toggleMultiScan(bool value) async {
+    setState(() => _multiScan = value);
+    try {
+      await ref.read(receiptRepositoryProvider).updateMultiReceiptScan(value);
+    } catch (error) {
+      debugPrint('Could not update multi-scan setting: $error');
     }
   }
 
@@ -235,6 +335,7 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
   }
 
   Future<void> _leaveCapture() async {
+    _cancelAutoCaptureTimer();
     await _stopLiveEdgeStream();
     if (!mounted) return;
     if (Navigator.of(context).canPop()) {
@@ -256,10 +357,51 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
     return _picker.pickImage(source: ImageSource.camera);
   }
 
-  Future<void> _captureSinglePicture() async {
+  Future<Uint8List> _cropImageBytesInBackground(Uint8List bytes) async {
+    if (!_autoCrop) return bytes;
+    try {
+      final liveCorners = _liveCorners;
+      final service = const ReceiptEdgeCropService();
+      if (liveCorners != null && liveCorners.length == 4) {
+        try {
+          return await service.cropSelectedRegion(bytes, liveCorners);
+        } catch (_) {
+          // Fallback
+        }
+      }
+      final detectedCorners = await service.detectReceiptBounds(bytes);
+      return await service.cropSelectedRegion(bytes, detectedCorners);
+    } catch (error) {
+      debugPrint('Background auto-crop fallback to uncropped: $error');
+      return bytes;
+    }
+  }
+
+  Future<Uint8List?> _adjustCapturedImage(Uint8List bytes) async {
+    final liveCorners = _liveCorners;
+    List<Offset> corners;
+    if (liveCorners != null && liveCorners.length == 4) {
+      corners = liveCorners;
+    } else {
+      final service = const ReceiptEdgeCropService();
+      corners = await service.detectReceiptBounds(bytes);
+    }
+    if (!mounted) return null;
+    return Navigator.of(context).push<Uint8List>(
+      MaterialPageRoute(
+        builder: (_) =>
+            ReceiptEdgeAdjustPage(imageBytes: bytes, initialCorners: corners),
+      ),
+    );
+  }
+
+  Future<void> _captureSinglePicture({bool isAutoCapture = false}) async {
     if (_processing || _isCapturing) return;
-    setState(() => _captureMode = _CaptureMode.single);
-    setState(() => _isCapturing = true);
+    _cancelAutoCaptureTimer();
+    setState(() {
+      _captureMode = _CaptureMode.single;
+      _isCapturing = true;
+    });
     try {
       XFile? image;
       try {
@@ -268,40 +410,54 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
         image = await _picker.pickImage(source: ImageSource.camera);
       }
       if (image == null) return;
+      var bytes = await image.readAsBytes();
+      if (bytes.isEmpty) throw StateError('The picture could not be read.');
+
       if (_autoCrop) {
-        final bytes = await image.readAsBytes();
-        final cropped = await _adjustCapturedImage(bytes);
-        if (cropped == null) return;
-        await _processImages(
-          [
-            XFile.fromData(
-              cropped,
-              name: 'receipt-cropped.jpg',
-              mimeType: 'image/jpeg',
-            ),
-          ],
-          sourceType: 'camera',
-          imageBytes: [cropped],
-        );
-      } else {
-        await _processImages([image], sourceType: 'camera');
+        if (isAutoCapture) {
+          bytes = await _cropImageBytesInBackground(bytes);
+        } else {
+          final cropped = await _adjustCapturedImage(bytes);
+          if (cropped == null) return;
+          bytes = cropped;
+        }
       }
+
+      await _processImages(
+        [
+          XFile.fromData(
+            bytes,
+            name: 'receipt-cropped.jpg',
+            mimeType: 'image/jpeg',
+          ),
+        ],
+        sourceType: 'camera',
+        imageBytes: [bytes],
+      );
     } catch (error) {
-      _showError('Could not open camera: $error');
+      _showError('Could not capture receipt: $error');
     } finally {
-      if (mounted) setState(() => _isCapturing = false);
+      if (mounted) {
+        setState(() {
+          _isCapturing = false;
+          _autoCaptureSecondsRemaining = null;
+        });
+      }
       await _ensureCameraReadyAndStream();
     }
   }
 
-  Future<void> _captureMultiplePicture() async {
+  Future<void> _captureMultiplePicture({bool isAutoCapture = false}) async {
     if (_processing || _isCapturing) return;
+    _cancelAutoCaptureTimer();
     if (_capturedSegments.length >= 4) {
       _showError('Maximum 4 pictures reached. Tap Done to continue.');
       return;
     }
-    setState(() => _captureMode = _CaptureMode.multiple);
-    setState(() => _isCapturing = true);
+    setState(() {
+      _captureMode = _CaptureMode.multiple;
+      _isCapturing = true;
+    });
     try {
       XFile? image;
       try {
@@ -310,14 +466,19 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
         image = await _picker.pickImage(source: ImageSource.camera);
       }
       if (image == null) return;
-      final selectedImage = image;
-      var bytes = await selectedImage.readAsBytes();
+      var bytes = await image.readAsBytes();
       if (bytes.isEmpty) throw StateError('The picture could not be read.');
+
       if (_autoCrop) {
-        final cropped = await _adjustCapturedImage(bytes);
-        if (cropped == null) return;
-        bytes = cropped;
+        if (isAutoCapture) {
+          bytes = await _cropImageBytesInBackground(bytes);
+        } else {
+          final cropped = await _adjustCapturedImage(bytes);
+          if (cropped == null) return;
+          bytes = cropped;
+        }
       }
+
       if (!mounted) return;
       setState(() {
         _capturedFiles.add(
@@ -330,26 +491,20 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
         _capturedSegments.add(bytes);
       });
     } catch (error) {
-      _showError('Could not open camera: $error');
+      _showError('Could not capture receipt: $error');
     } finally {
-      if (mounted) setState(() => _isCapturing = false);
+      if (mounted) {
+        setState(() {
+          _isCapturing = false;
+          _autoCaptureSecondsRemaining = null;
+        });
+      }
       await _ensureCameraReadyAndStream();
     }
   }
 
-  Future<Uint8List?> _adjustCapturedImage(Uint8List bytes) async {
-    final service = const ReceiptEdgeCropService();
-    final corners = await service.detectReceiptBounds(bytes);
-    if (!mounted) return null;
-    return Navigator.of(context).push<Uint8List>(
-      MaterialPageRoute(
-        builder: (_) =>
-            ReceiptEdgeAdjustPage(imageBytes: bytes, initialCorners: corners),
-      ),
-    );
-  }
-
   void _removePicture(int index) {
+    _cancelAutoCaptureTimer();
     setState(() {
       _capturedFiles.removeAt(index);
       _capturedSegments.removeAt(index);
@@ -358,6 +513,7 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
   }
 
   Future<void> _pickGalleryPicture() async {
+    _cancelAutoCaptureTimer();
     try {
       final image = await _picker.pickImage(source: ImageSource.gallery);
       if (image == null) return;
@@ -367,11 +523,85 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
     }
   }
 
+  Future<void> _autoSaveResult(ReceiptCaptureResult result) async {
+    final profile = ref.read(userProfileProvider).valueOrNull;
+    final group = ref.read(familyGroupProvider).valueOrNull;
+    final preferences = ref.read(settingsPreferencesProvider);
+    final receiptId = const Uuid().v4();
+
+    final items = <ReceiptItem>[];
+    for (var index = 0; index < result.items.length; index++) {
+      final item = result.items[index];
+      items.add(
+        ReceiptItem(
+          id: const Uuid().v4(),
+          receiptId: receiptId,
+          itemName: item.name,
+          itemCode: item.itemCode,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          lineTotal: item.lineTotal,
+          categoryName: item.categoryName,
+          sortOrder: index,
+        ),
+      );
+    }
+
+    final receipt = Receipt(
+      id: receiptId,
+      merchantName: result.merchantName,
+      receiptNumber: result.receiptNumber,
+      receiptDate: result.receiptDate,
+      subtotal: result.subtotal,
+      tax: result.tax,
+      total: result.total,
+      currency: result.currency,
+      sourceType: result.sourceType,
+      expenseType: preferences.businessExpense ? 'business' : 'personal',
+      isSharedWithFamily: true,
+      isLongStitch: result.isLongStitch,
+      uploadedByUserId: profile?.id ?? 'local-user',
+      uploadedByName: profile?.fullName ?? 'You',
+      familyGroupId: group?.id,
+      rawOcrText: result.rawText,
+      notes: '',
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+      isDeleted: false,
+      deletedAt: null,
+      syncStatus: 'pending',
+    );
+
+    final attachments = result.attachments
+        .map(
+          (attachment) => ReceiptAttachment(
+            id: attachment.id,
+            receiptId: receiptId,
+            fileName: attachment.fileName,
+            mimeType: attachment.mimeType,
+            segmentIndex: attachment.segmentIndex,
+            isStitched: attachment.isStitched,
+            fileBytes: attachment.fileBytes,
+            createdAt: attachment.createdAt,
+          ),
+        )
+        .toList();
+
+    await ref
+        .read(receiptRepositoryProvider)
+        .saveCompleteReceipt(
+          receipt: receipt,
+          items: items,
+          attachments: attachments,
+        );
+  }
+
   Future<void> _processImages(
     List<XFile> files, {
     required String sourceType,
     List<Uint8List>? imageBytes,
   }) async {
+    _cancelAutoCaptureTimer();
     setState(() {
       _processing = true;
     });
@@ -385,15 +615,41 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
             isLongStitch: files.length > 1,
             imageBytes: imageBytes,
           );
-      if (mounted) await _showReview(result);
+
+      final autoSave = _autoSave;
+      final multiScan = _multiScan;
+
+      if (autoSave) {
+        await _autoSaveResult(result);
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Auto-saved ${result.merchantName} (\$${result.total.toStringAsFixed(2)})',
+                ),
+              ),
+            );
+          if (multiScan) {
+            _resetCaptureState();
+            await _ensureCameraReadyAndStream();
+          } else {
+            context.go('/dashboard');
+          }
+        }
+      } else {
+        if (mounted) await _showReview(result);
+      }
     } catch (error) {
       _showError('Could not read receipt: $error');
     } finally {
-      _resetCaptureState();
+      if (mounted) setState(() => _processing = false);
     }
   }
 
   Future<void> _scanAndContinue() async {
+    _cancelAutoCaptureTimer();
     if (_capturedFiles.isEmpty || _captureMode != _CaptureMode.multiple) {
       _showError('Capture at least one picture first.');
       return;
@@ -422,6 +678,7 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
   }
 
   Future<void> _pickPdf() async {
+    _cancelAutoCaptureTimer();
     var startedProcessing = false;
     try {
       final selectedFiles = await FilePicker.pickFiles(
@@ -462,17 +719,28 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
       builder: (context) => SaveReceiptModal(result: result),
     );
     if (receiptId != null && mounted) {
-      context.push('/receipts/$receiptId');
+      final multiScan = _multiScan;
+      if (multiScan) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Saved! Ready for next scan.')),
+        );
+        _resetCaptureState();
+        await _ensureCameraReadyAndStream();
+      } else {
+        context.go('/dashboard');
+      }
     }
   }
 
   void _resetCaptureState() {
     if (!mounted) return;
+    _cancelAutoCaptureTimer();
     setState(() {
       _processing = false;
       _capturedFiles.clear();
       _capturedSegments.clear();
       _captureMode = _CaptureMode.single;
+      _autoCaptureSecondsRemaining = null;
     });
   }
 
@@ -485,6 +753,19 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AsyncValue<bool>>(autoSaveReceiptProvider, (_, next) {
+      final val = next.valueOrNull;
+      if (val != null && val != _autoSave && mounted) {
+        setState(() => _autoSave = val);
+      }
+    });
+    ref.listen<AsyncValue<bool>>(multiReceiptScanProvider, (_, next) {
+      final val = next.valueOrNull;
+      if (val != null && val != _multiScan && mounted) {
+        setState(() => _multiScan = val);
+      }
+    });
+
     return PopScope<Object?>(
       canPop: Navigator.of(context).canPop(),
       onPopInvokedWithResult: (didPop, result) {
@@ -540,7 +821,7 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
             ),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(20),
                   child: Container(
@@ -568,7 +849,15 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
                               ),
                             ),
                           ),
-                        if (_liveCorners == null)
+                        if (_autoCaptureSecondsRemaining != null)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: _AutoCaptureOverlay(
+                                secondsRemaining: _autoCaptureSecondsRemaining!,
+                              ),
+                            ),
+                          ),
+                        if (_liveCorners == null && _autoCaptureSecondsRemaining == null)
                           Positioned.fill(
                             child: LayoutBuilder(
                               builder: (context, constraints) => Align(
@@ -606,7 +895,7 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
                             error: _cameraError,
                             onRetry: _initializeCamera,
                           ),
-                        if (_capturedSegments.isEmpty && !_processing)
+                        if (_capturedSegments.isEmpty && !_processing && _autoCaptureSecondsRemaining == null)
                           const Positioned(
                             left: 12,
                             right: 12,
@@ -628,32 +917,34 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
                         if (_processing)
                           ColoredBox(
                             color: AppColors.card.withValues(alpha: 0.88),
-                            child: const Center(
+                            child: Center(
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  CircularProgressIndicator(),
-                                  SizedBox(height: 12),
-                                  Text('Reading text on your device...'),
+                                  const CircularProgressIndicator(),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    _autoSave
+                                        ? 'Auto-saving receipt...'
+                                        : 'Reading text on your device...',
+                                  ),
                                 ],
                               ),
                             ),
                           ),
-                        Positioned(
-                          top: 10,
-                          left: 10,
-                          child: _AutoCropToggle(
-                            enabled: _autoCrop,
-                            onChanged: _processing || _isCapturing
-                                ? null
-                                : _setAutoCrop,
-                          ),
-                        ),
                       ],
                     ),
                   ),
                 ),
               ),
+            ),
+            _QuickOptionsToolbar(
+              autoCrop: _autoCrop,
+              autoSave: _autoSave,
+              multiScan: _multiScan,
+              onAutoCropChanged: _processing || _isCapturing ? null : _setAutoCrop,
+              onAutoSaveChanged: (val) => unawaited(_toggleAutoSave(val)),
+              onMultiScanChanged: (val) => unawaited(_toggleMultiScan(val)),
             ),
             Container(
               decoration: const BoxDecoration(
@@ -679,7 +970,7 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
                           selected: _captureMode == _CaptureMode.single,
                           onPressed: _processing || _isCapturing
                               ? null
-                              : _captureSinglePicture,
+                              : () => _captureSinglePicture(isAutoCapture: false),
                         ),
                       ),
                       const SizedBox(width: 4),
@@ -692,7 +983,7 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
                           badge: '${_capturedSegments.length}/4',
                           onPressed: _processing || _isCapturing
                               ? null
-                              : _captureMultiplePicture,
+                              : () => _captureMultiplePicture(isAutoCapture: false),
                         ),
                       ),
                       const SizedBox(width: 4),
@@ -760,6 +1051,201 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
         width: 1000 * previewAspectRatio,
         height: 1000,
         child: CameraPreview(controller),
+      ),
+    );
+  }
+}
+
+class _QuickOptionsToolbar extends StatelessWidget {
+  const _QuickOptionsToolbar({
+    required this.autoCrop,
+    required this.autoSave,
+    required this.multiScan,
+    required this.onAutoCropChanged,
+    required this.onAutoSaveChanged,
+    required this.onMultiScanChanged,
+  });
+
+  final bool autoCrop;
+  final bool autoSave;
+  final bool multiScan;
+  final ValueChanged<bool>? onAutoCropChanged;
+  final ValueChanged<bool> onAutoSaveChanged;
+  final ValueChanged<bool> onMultiScanChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _ToolbarTogglePill(
+              label: 'Auto-Crop',
+              icon: Icons.crop_free_rounded,
+              enabled: autoCrop,
+              onTap: onAutoCropChanged == null
+                  ? null
+                  : () => onAutoCropChanged!(!autoCrop),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: _ToolbarTogglePill(
+              label: 'Auto-Save',
+              icon: Icons.bolt_rounded,
+              enabled: autoSave,
+              onTap: () => onAutoSaveChanged(!autoSave),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: _ToolbarTogglePill(
+              label: 'Batch Scan',
+              icon: Icons.layers_outlined,
+              enabled: multiScan,
+              onTap: () => onMultiScanChanged(!multiScan),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ToolbarTogglePill extends StatelessWidget {
+  const _ToolbarTogglePill({
+    required this.label,
+    required this.icon,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool enabled;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final backgroundColor =
+        enabled ? AppColors.primaryContainer : const Color(0xFFFFFFFF);
+    final borderColor =
+        enabled ? const Color(0xFFFDE68A) : AppColors.border;
+    final textColor =
+        enabled ? const Color(0xFF92400E) : AppColors.mutedText;
+
+    return Material(
+      color: backgroundColor,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: borderColor),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 15, color: textColor),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: textColor,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 3),
+              Icon(
+                enabled ? Icons.toggle_on_rounded : Icons.toggle_off_rounded,
+                size: 16,
+                color: textColor,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AutoCaptureOverlay extends StatelessWidget {
+  const _AutoCaptureOverlay({required this.secondsRemaining});
+
+  final int secondsRemaining;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 96,
+            height: 96,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white.withValues(alpha: 0.72),
+              border: Border.all(color: AppColors.primary, width: 3),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.12),
+                  blurRadius: 16,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            alignment: Alignment.center,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 250),
+              transitionBuilder: (child, animation) => ScaleTransition(
+                scale: animation,
+                child: FadeTransition(opacity: animation, child: child),
+              ),
+              child: Text(
+                '$secondsRemaining',
+                key: ValueKey<int>(secondsRemaining),
+                style: const TextStyle(
+                  color: AppColors.onPrimary,
+                  fontSize: 44,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.78),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: AppColors.primaryContainer),
+            ),
+            child: const Text(
+              'Hold steady...',
+              style: TextStyle(
+                color: AppColors.onPrimary,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1041,51 +1527,6 @@ class _HelperHint extends StatelessWidget {
           color: AppColors.onPrimary,
           fontSize: 12,
           fontWeight: FontWeight.w600,
-        ),
-      ),
-    ),
-  );
-}
-
-class _AutoCropToggle extends StatelessWidget {
-  const _AutoCropToggle({required this.enabled, required this.onChanged});
-
-  final bool enabled;
-  final ValueChanged<bool>? onChanged;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: enabled ? AppColors.primaryContainer : const Color(0xFFF3F4F6),
-    borderRadius: BorderRadius.circular(999),
-    child: InkWell(
-      onTap: onChanged == null ? null : () => onChanged!(!enabled),
-      borderRadius: BorderRadius.circular(999),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.crop_free_rounded,
-              size: 15,
-              color: enabled ? const Color(0xFF92400E) : AppColors.mutedText,
-            ),
-            const SizedBox(width: 5),
-            Text(
-              'Auto-Crop',
-              style: TextStyle(
-                color: enabled ? const Color(0xFF92400E) : AppColors.mutedText,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(width: 5),
-            Icon(
-              enabled ? Icons.toggle_on_rounded : Icons.toggle_off_rounded,
-              size: 18,
-              color: enabled ? const Color(0xFF92400E) : AppColors.mutedText,
-            ),
-          ],
         ),
       ),
     ),

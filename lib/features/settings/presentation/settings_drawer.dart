@@ -44,6 +44,10 @@ class SettingsDrawer extends ConsumerWidget {
         : ref.watch(familyMembersProvider(familyGroup.id));
     final retentionDays =
         ref.watch(trashRetentionDaysProvider).valueOrNull ?? 30;
+    final autoSaveReceipt =
+        ref.watch(autoSaveReceiptProvider).valueOrNull ?? false;
+    final multiReceiptScan =
+        ref.watch(multiReceiptScanProvider).valueOrNull ?? false;
     final deletedCount =
         ref.watch(deletedReceiptsStreamProvider).valueOrNull?.length ?? 0;
     final profileName = profileState.when(
@@ -214,6 +218,38 @@ class SettingsDrawer extends ConsumerWidget {
                       ),
                     ),
                     _SettingRow(
+                      icon: Icons.save_alt_rounded,
+                      title: 'Auto-Save Receipt',
+                      subtitle: 'Skip review & save in background',
+                      trailing: Switch.adaptive(
+                        value: autoSaveReceipt,
+                        activeTrackColor: AppColors.primary,
+                        onChanged: (enabled) {
+                          ref
+                              .read(receiptRepositoryProvider)
+                              .updateAutoSaveReceipt(enabled);
+                        },
+                      ),
+                    ),
+                    _SettingRow(
+                      icon: Icons.dynamic_feed_rounded,
+                      title: 'Multiple Receipt Scan',
+                      subtitle: 'Return to Capture after saving',
+                      trailing: Switch.adaptive(
+                        value: multiReceiptScan,
+                        activeTrackColor: AppColors.primary,
+                        onChanged: (enabled) {
+                          ref
+                              .read(receiptRepositoryProvider)
+                              .updateMultiReceiptScan(enabled);
+                        },
+                      ),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: Divider(height: 1),
+                    ),
+                    _SettingRow(
                       icon: Icons.groups_rounded,
                       title: 'Family Group',
                       subtitle: familySummary,
@@ -325,104 +361,6 @@ class SettingsDrawer extends ConsumerWidget {
     );
   }
 
-  Future<void> _showTrashRetentionDialog(
-    BuildContext context,
-    WidgetRef ref,
-    int currentDays,
-  ) async {
-    final customDaysController = TextEditingController();
-    var selectedDays = currentDays;
-    String? errorText;
-    final days = await showDialog<int>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Deleted Receipts Retention'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  children: [7, 14, 30, 60, 90]
-                      .map(
-                        (days) => ChoiceChip(
-                          label: Text('$days days'),
-                          selected: selectedDays == days,
-                          selectedColor: AppColors.primaryContainer,
-                          onSelected: (_) => setDialogState(() {
-                            selectedDays = days;
-                            customDaysController.clear();
-                            errorText = null;
-                          }),
-                        ),
-                      )
-                      .toList(),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: customDaysController,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: 'Custom days (minimum 1)',
-                    border: const OutlineInputBorder(),
-                    errorText: errorText,
-                  ),
-                  onChanged: (value) => setDialogState(() {
-                    errorText = null;
-                    final custom = int.tryParse(value);
-                    if (custom != null && custom >= 1) selectedDays = custom;
-                  }),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'Deleted receipts are automatically removed after '
-                  '$selectedDays days.',
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: AppColors.mutedText),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final custom = customDaysController.text.trim();
-                final chosen = custom.isEmpty
-                    ? selectedDays
-                    : int.tryParse(custom);
-                if (chosen == null || chosen < 1) {
-                  setDialogState(
-                    () => errorText = 'Enter a whole number of at least 1.',
-                  );
-                  return;
-                }
-                Navigator.pop(context, chosen);
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
-    );
-    customDaysController.dispose();
-    if (days == null) return;
-    try {
-      await ref.read(receiptRepositoryProvider).updateTrashRetentionDays(days);
-    } catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not update retention: $error')),
-        );
-      }
-    }
-  }
-
   String _taxLabel(String? province) => switch (province) {
     'Ontario' => 'HST 13%',
     'Alberta' => 'GST 5%',
@@ -431,6 +369,82 @@ class SettingsDrawer extends ConsumerWidget {
     'Nova Scotia' => 'HST 15%',
     _ => 'HST 13%',
   };
+
+  void _showTrashRetentionDialog(
+    BuildContext context,
+    WidgetRef ref,
+    int currentDays,
+  ) {
+    final customController = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Deleted Receipts Retention'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Select how long soft-deleted receipts are kept before being permanently erased:',
+              style: TextStyle(color: AppColors.mutedText, fontSize: 13),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [7, 14, 30, 60, 90].map((days) {
+                final selected = currentDays == days;
+                return ChoiceChip(
+                  label: Text('$days Days'),
+                  selected: selected,
+                  selectedColor: AppColors.primaryContainer,
+                  onSelected: (_) {
+                    ref
+                        .read(receiptRepositoryProvider)
+                        .updateTrashRetentionDays(days);
+                    Navigator.pop(context);
+                  },
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: customController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Custom Days',
+                border: OutlineInputBorder(),
+                suffixText: 'days',
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Deleted receipts are automatically removed after X days.',
+              style: TextStyle(fontSize: 11, color: AppColors.mutedText),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final val = int.tryParse(customController.text.trim());
+              if (val != null && val >= 1) {
+                ref
+                    .read(receiptRepositoryProvider)
+                    .updateTrashRetentionDays(val);
+                Navigator.pop(context);
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _SettingRow extends StatelessWidget {

@@ -90,7 +90,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Casey Smith'), findsNWidgets(2));
     expect(find.text('Offline SQLite Storage'), findsOneWidget);
-    await tester.tap(find.text('Family Group'));
+    await tester.drag(
+      find.descendant(
+        of: find.byType(Drawer),
+        matching: find.byType(ListView),
+      ),
+      const Offset(0, -300),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(Drawer),
+        matching: find.text('Family Group'),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Smith Family'), findsOneWidget);

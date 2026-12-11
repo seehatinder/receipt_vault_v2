@@ -10,7 +10,7 @@ void main() {
     expect(await database.select(database.userProfiles).get(), isEmpty);
     expect(await database.select(database.familyGroups).get(), isEmpty);
     expect(await database.select(database.familyMembers).get(), isEmpty);
-    expect(database.schemaVersion, 8);
+    expect(database.schemaVersion, 9);
   });
 
   test(

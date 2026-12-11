@@ -115,7 +115,9 @@ class ReceiptRepository {
   }
 
   Stream<List<ReceiptWithDetails>> watchAllReceipts() {
-    return _watchJoinedReceipts().map((receipts) {
+    return _watchJoinedReceipts(whereClause: 'WHERE r.is_deleted = 0').map((
+      receipts,
+    ) {
       final sorted = receipts.toList()
         ..sort(
           (left, right) =>
@@ -125,12 +127,26 @@ class ReceiptRepository {
     });
   }
 
+  Stream<List<ReceiptWithDetails>> watchDeletedReceipts() {
+    return _watchJoinedReceipts(whereClause: 'WHERE r.is_deleted = 1').map((
+      receipts,
+    ) {
+      final sorted = receipts.toList()
+        ..sort(
+          (left, right) =>
+              (right.receipt.deletedAt ?? right.receipt.receiptDate).compareTo(
+                left.receipt.deletedAt ?? left.receipt.receiptDate,
+              ),
+        );
+      return sorted;
+    });
+  }
+
   Stream<List<String>> watchDistinctMerchants() {
     return _database
         .customSelect(
           'SELECT DISTINCT merchant_name FROM receipts '
-          "WHERE is_deleted = 0 AND TRIM(merchant_name) != '' "
-          'ORDER BY merchant_name COLLATE NOCASE',
+          "WHERE is_deleted = 0 AND TRIM(merchant_name) != '' ORDER BY merchant_name COLLATE NOCASE",
           readsFrom: {_database.receipts},
         )
         .watch()
@@ -141,38 +157,19 @@ class ReceiptRepository {
   }
 
   Stream<ReceiptWithDetails?> watchReceiptById(String receiptId) {
-    return _watchJoinedReceipts(receiptId: receiptId)
+    return _watchJoinedReceipts(whereClause: 'WHERE r.id = ?', idArg: receiptId)
         .map((receipts) => receipts.isEmpty ? null : receipts.first);
   }
 
-  Stream<List<ReceiptWithDetails>> watchDeletedReceipts() {
-    return _watchJoinedReceipts(deletedOnly: true).map((receipts) {
-      receipts.sort(
-        (left, right) =>
-            (right.receipt.deletedAt ?? DateTime.fromMillisecondsSinceEpoch(0))
-                .compareTo(
-                  left.receipt.deletedAt ??
-                      DateTime.fromMillisecondsSinceEpoch(0),
-                ),
-      );
-      return receipts;
-    });
-  }
-
   Stream<List<ReceiptWithDetails>> _watchJoinedReceipts({
-    String? receiptId,
-    bool deletedOnly = false,
+    String whereClause = '',
+    String? idArg,
   }) {
-    final conditions = <String>[
-      if (receiptId != null) 'r.id = ?',
-      deletedOnly ? 'r.is_deleted = 1' : 'r.is_deleted = 0',
-    ];
-    final query =
-        '$_selectReceiptWithDetails WHERE ${conditions.join(' AND ')}';
+    final query = '$_selectReceiptWithDetails $whereClause';
     return _database
         .customSelect(
           query,
-          variables: receiptId == null ? const [] : [Variable(receiptId)],
+          variables: idArg == null ? const [] : [Variable(idArg)],
           readsFrom: {
             _database.receipts,
             _database.receiptItems,
@@ -364,23 +361,75 @@ class ReceiptRepository {
     return expired.length;
   }
 
-  Stream<int> watchTrashRetentionDays() {
+  Stream<AppSetting> watchAppSettings() {
     return (_database.select(_database.appSettings)
           ..where((settings) => settings.id.equals(1)))
-        .watchSingle()
-        .map((settings) => settings.trashRetentionDays);
+        .watchSingleOrNull()
+        .map(
+          (settings) =>
+              settings ??
+              const AppSetting(
+                id: 1,
+                trashRetentionDays: 30,
+                autoSaveReceipt: false,
+                multiReceiptScan: false,
+              ),
+        );
+  }
+
+  Stream<int> watchTrashRetentionDays() {
+    return watchAppSettings().map((settings) => settings.trashRetentionDays);
   }
 
   Future<void> updateTrashRetentionDays(int days) async {
     if (days < 1) {
       throw ArgumentError.value(days, 'days', 'Must be at least one day.');
     }
-    await _database
-        .into(_database.appSettings)
-        .insertOnConflictUpdate(
+    final existing = await (_database.select(_database.appSettings)
+          ..where((settings) => settings.id.equals(1)))
+        .getSingleOrNull();
+    await _database.into(_database.appSettings).insertOnConflictUpdate(
           AppSettingsCompanion.insert(
             id: const Value(1),
             trashRetentionDays: Value(days),
+            autoSaveReceipt: Value(existing?.autoSaveReceipt ?? false),
+            multiReceiptScan: Value(existing?.multiReceiptScan ?? false),
+          ),
+        );
+  }
+
+  Stream<bool> watchAutoSaveReceipt() {
+    return watchAppSettings().map((settings) => settings.autoSaveReceipt);
+  }
+
+  Future<void> updateAutoSaveReceipt(bool enabled) async {
+    final existing = await (_database.select(_database.appSettings)
+          ..where((settings) => settings.id.equals(1)))
+        .getSingleOrNull();
+    await _database.into(_database.appSettings).insertOnConflictUpdate(
+          AppSettingsCompanion.insert(
+            id: const Value(1),
+            trashRetentionDays: Value(existing?.trashRetentionDays ?? 30),
+            autoSaveReceipt: Value(enabled),
+            multiReceiptScan: Value(existing?.multiReceiptScan ?? false),
+          ),
+        );
+  }
+
+  Stream<bool> watchMultiReceiptScan() {
+    return watchAppSettings().map((settings) => settings.multiReceiptScan);
+  }
+
+  Future<void> updateMultiReceiptScan(bool enabled) async {
+    final existing = await (_database.select(_database.appSettings)
+          ..where((settings) => settings.id.equals(1)))
+        .getSingleOrNull();
+    await _database.into(_database.appSettings).insertOnConflictUpdate(
+          AppSettingsCompanion.insert(
+            id: const Value(1),
+            trashRetentionDays: Value(existing?.trashRetentionDays ?? 30),
+            autoSaveReceipt: Value(existing?.autoSaveReceipt ?? false),
+            multiReceiptScan: Value(enabled),
           ),
         );
   }

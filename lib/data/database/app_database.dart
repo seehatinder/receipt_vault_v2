@@ -139,6 +139,10 @@ class AppSettings extends Table {
   IntColumn get id => integer()();
   IntColumn get trashRetentionDays =>
       integer().withDefault(const Constant(30))();
+  BoolColumn get autoSaveReceipt =>
+      boolean().withDefault(const Constant(false))();
+  BoolColumn get multiReceiptScan =>
+      boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -171,7 +175,7 @@ class AppDatabase extends _$AppDatabase {
       );
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -228,9 +232,14 @@ class AppDatabase extends _$AppDatabase {
       if (from < 8) {
         await _ensureAppSettings();
       }
+      if (from >= 8 && from < 9) {
+        await migrator.addColumn(appSettings, appSettings.autoSaveReceipt);
+        await migrator.addColumn(appSettings, appSettings.multiReceiptScan);
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
+      await _ensureAppSettings();
     },
   );
 

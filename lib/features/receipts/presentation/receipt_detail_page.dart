@@ -47,8 +47,7 @@ class ReceiptDetailPage extends ConsumerWidget {
   }
 
   Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
-    final retentionDays =
-        ref.read(trashRetentionDaysProvider).valueOrNull ?? 30;
+    final retentionDays = ref.read(trashRetentionDaysProvider);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
