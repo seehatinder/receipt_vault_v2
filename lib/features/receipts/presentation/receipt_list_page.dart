@@ -659,19 +659,21 @@ class _ReceiptTile extends StatelessWidget {
             IconButton(
               tooltip: 'Move to Deleted',
               onPressed: onDelete,
-              visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
               style: ButtonStyle(
-                foregroundColor: WidgetStateProperty.resolveWith(
+                foregroundColor: const WidgetStatePropertyAll(
+                  Color(0xFFDC2626),
+                ),
+                overlayColor: WidgetStateProperty.resolveWith(
                   (states) =>
                       states.contains(WidgetState.hovered) ||
                           states.contains(WidgetState.pressed)
-                      ? const Color(0xFFDC2626)
-                      : const Color(0xFF9CA3AF),
+                      ? const Color(0xFFFEE2E2)
+                      : null,
                 ),
               ),
-              icon: const Icon(Icons.delete_outline_rounded, size: 21),
+              icon: const Icon(Icons.delete_outline_rounded, size: 30),
             ),
           ],
         ),
