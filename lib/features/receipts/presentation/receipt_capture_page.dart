@@ -857,22 +857,6 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
                               ),
                             ),
                           ),
-                        if (_liveCorners == null && _autoCaptureSecondsRemaining == null)
-                          Positioned.fill(
-                            child: LayoutBuilder(
-                              builder: (context, constraints) => Align(
-                                alignment: Alignment.topCenter,
-                                child: Padding(
-                                  padding: EdgeInsets.only(
-                                    top: constraints.maxHeight * 0.1,
-                                  ),
-                                  child: const IgnorePointer(
-                                    child: _LogoAreaLabel(),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
                         if (!kIsWeb &&
                             _cameraController?.value.isInitialized == true)
                           Positioned(
@@ -1585,27 +1569,6 @@ class _ReceiptGuidePainter extends CustomPainter {
       canvas.drawLine(corner, horizontal, cornerPaint);
       canvas.drawLine(corner, vertical, cornerPaint);
     }
-
-    final logoRect = Rect.fromLTWH(
-      receiptRect.left + 12,
-      receiptRect.top + 10,
-      receiptRect.width - 24,
-      receiptRect.height * 0.22,
-    );
-    final dashedPaint = Paint()
-      ..color = AppColors.primary.withValues(alpha: 0.95)
-      ..strokeWidth = 1.8
-      ..style = PaintingStyle.stroke;
-    final dashedPath = Path()
-      ..addRRect(RRect.fromRectAndRadius(logoRect, const Radius.circular(10)));
-    for (final metric in dashedPath.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        final end = (distance + 7).clamp(0, metric.length).toDouble();
-        canvas.drawPath(metric.extractPath(distance, end), dashedPaint);
-        distance += 12;
-      }
-    }
   }
 
   @override
@@ -1662,28 +1625,4 @@ class _LiveEdgePainter extends CustomPainter {
   bool shouldRepaint(_LiveEdgePainter oldDelegate) =>
       oldDelegate.corners != corners ||
       oldDelegate.previewAspectRatio != previewAspectRatio;
-}
-
-class _LogoAreaLabel extends StatelessWidget {
-  const _LogoAreaLabel();
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(
-        color: AppColors.primaryContainer,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.primaryContainer),
-      ),
-      child: const Text(
-        'Align Store Logo Here',
-        style: TextStyle(
-          color: AppColors.darkGoldText,
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    ),
-  );
 }

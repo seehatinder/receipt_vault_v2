@@ -22,7 +22,7 @@ void main() {
     expect(find.text('Gallery'), findsOneWidget);
     expect(find.text('PDF / Invoice'), findsOneWidget);
     expect(find.text('Auto-Crop'), findsOneWidget);
-    expect(find.text('Align Store Logo Here'), findsOneWidget);
+    expect(find.text('Align Store Logo Here'), findsNothing);
     expect(find.text('Retry Camera'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

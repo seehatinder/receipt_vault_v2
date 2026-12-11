@@ -86,19 +86,6 @@ class _MainShellState extends ConsumerState<MainShell> {
                 ),
                 title: Text(_titles[shell.currentIndex]),
                 actions: [
-                  IconButton(
-                    tooltip: 'Share or export',
-                    onPressed: () {
-                      ScaffoldMessenger.of(context)
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(
-                          const SnackBar(
-                            content: Text('Export is coming soon.'),
-                          ),
-                        );
-                    },
-                    icon: const Icon(Icons.ios_share_rounded),
-                  ),
                   Padding(
                     padding: const EdgeInsets.only(right: 16),
                     child: IconButton(
@@ -196,7 +183,7 @@ class _BottomNavigation extends StatelessWidget {
                   Expanded(
                     child: _NavigationItem(
                       label: 'Export',
-                      icon: Icons.ios_share_rounded,
+                      icon: Icons.import_export_rounded,
                       selected: currentIndex == 3,
                       onTap: () => onTap(3),
                     ),

@@ -21,7 +21,7 @@ class HouseholdDashboardPage extends ConsumerStatefulWidget {
 
 class _HouseholdDashboardPageState
     extends ConsumerState<HouseholdDashboardPage> {
-  _Timeframe _timeframe = _Timeframe.thisMonth;
+  _Timeframe _timeframe = _Timeframe.allTime;
   _ScopeFilter _scope = _ScopeFilter.all;
 
   @override
