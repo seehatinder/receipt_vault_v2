@@ -86,6 +86,10 @@ final receiptDetailProvider =
       return ref.watch(receiptRepositoryProvider).watchReceiptById(receiptId);
     });
 
+final storageStatsProvider = StreamProvider<StorageStats>((ref) {
+  return ref.watch(receiptRepositoryProvider).watchStorageStats();
+});
+
 final receiptCategoriesProvider = StreamProvider<List<Category>>((ref) {
   return ref
       .watch(appDatabaseProvider)

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:drift/drift.dart';
 import 'package:receipt_vault_v2/data/database/app_database.dart';
 
@@ -11,6 +14,31 @@ class ReceiptWithDetails {
   final Receipt receipt;
   final List<ReceiptItem> items;
   final List<ReceiptAttachment> attachments;
+}
+
+class StorageStats {
+  const StorageStats({
+    required this.imageBytes,
+    required this.dataBytes,
+    required this.receiptCount,
+    required this.attachmentCount,
+  });
+
+  final int imageBytes;
+  final int dataBytes;
+  final int receiptCount;
+  final int attachmentCount;
+
+  int get totalBytes => imageBytes + dataBytes;
+}
+
+String formatBytes(int bytes) {
+  if (bytes <= 0) return '0 B';
+  const suffixes = ['B', 'KB', 'MB', 'GB'];
+  final i =
+      (math.log(bytes) / math.log(1024)).floor().clamp(0, suffixes.length - 1);
+  final value = bytes / math.pow(1024, i);
+  return '${value.toStringAsFixed(value < 10 && i > 0 ? 1 : 0)} ${suffixes[i]}';
 }
 
 class ReceiptRepository {
@@ -159,6 +187,50 @@ class ReceiptRepository {
   Stream<ReceiptWithDetails?> watchReceiptById(String receiptId) {
     return _watchJoinedReceipts(whereClause: 'WHERE r.id = ?', idArg: receiptId)
         .map((receipts) => receipts.isEmpty ? null : receipts.first);
+  }
+
+  Stream<StorageStats> watchStorageStats() {
+    return _database
+        .customSelect(
+          '''
+          SELECT
+            COALESCE((SELECT SUM(LENGTH(file_bytes)) FROM receipt_attachments), 0) AS image_bytes,
+            COALESCE((SELECT SUM(LENGTH(COALESCE(avatar_bytes, X''))) FROM user_profiles), 0) AS avatar_bytes,
+            COALESCE((SELECT SUM(
+              LENGTH(id) + LENGTH(merchant_name) + LENGTH(COALESCE(receipt_number, '')) +
+              LENGTH(currency) + LENGTH(source_type) + LENGTH(expense_type) +
+              LENGTH(uploaded_by_user_id) + LENGTH(uploaded_by_name) +
+              LENGTH(COALESCE(family_group_id, '')) + LENGTH(raw_ocr_text) +
+              LENGTH(notes) + 64
+            ) FROM receipts), 0) +
+            COALESCE((SELECT SUM(
+              LENGTH(id) + LENGTH(receipt_id) + LENGTH(item_name) +
+              LENGTH(COALESCE(item_code, '')) + LENGTH(category_name) + 32
+            ) FROM receipt_items), 0) + 2048 AS data_bytes,
+            (SELECT COUNT(*) FROM receipts WHERE is_deleted = 0) AS receipt_count,
+            (SELECT COUNT(*) FROM receipt_attachments) AS attachment_count
+          ''',
+          readsFrom: {
+            _database.receipts,
+            _database.receiptItems,
+            _database.receiptAttachments,
+            _database.userProfiles,
+          },
+        )
+        .watchSingle()
+        .map((row) {
+          final imgBytes =
+              row.read<int>('image_bytes') + row.read<int>('avatar_bytes');
+          final dataBytes = row.read<int>('data_bytes');
+          final rCount = row.read<int>('receipt_count');
+          final aCount = row.read<int>('attachment_count');
+          return StorageStats(
+            imageBytes: imgBytes,
+            dataBytes: dataBytes,
+            receiptCount: rCount,
+            attachmentCount: aCount,
+          );
+        });
   }
 
   Stream<List<ReceiptWithDetails>> _watchJoinedReceipts({
@@ -359,6 +431,42 @@ class ReceiptRepository {
       await permanentlyDeleteReceipt(receipt.id);
     }
     return expired.length;
+  }
+
+  Future<int> clearReceiptsInDateRange(DateTime? fromDate, DateTime? toDate) async {
+    final receipts = await (_database.select(_database.receipts)).get();
+    final toDelete = receipts.where((receipt) {
+      if (fromDate != null) {
+        final startOfDay = DateTime(fromDate.year, fromDate.month, fromDate.day);
+        if (receipt.receiptDate.isBefore(startOfDay)) return false;
+      }
+      if (toDate != null) {
+        final endOfDay = DateTime(
+          toDate.year,
+          toDate.month,
+          toDate.day,
+          23,
+          59,
+          59,
+          999,
+        );
+        if (receipt.receiptDate.isAfter(endOfDay)) return false;
+      }
+      return true;
+    }).toList();
+
+    for (final receipt in toDelete) {
+      await permanentlyDeleteReceipt(receipt.id);
+    }
+    return toDelete.length;
+  }
+
+  Future<int> clearAllReceiptData() async {
+    final receipts = await (_database.select(_database.receipts)).get();
+    for (final receipt in receipts) {
+      await permanentlyDeleteReceipt(receipt.id);
+    }
+    return receipts.length;
   }
 
   Stream<AppSetting> watchAppSettings() {

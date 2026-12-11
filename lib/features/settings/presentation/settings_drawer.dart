@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:receipt_vault_v2/app/profile_avatar.dart';
 import 'package:receipt_vault_v2/app/theme.dart';
 import 'package:receipt_vault_v2/data/providers.dart';
+import 'package:receipt_vault_v2/data/repositories/receipt_repository.dart';
 
 final settingsPreferencesProvider = ChangeNotifierProvider<SettingsPreferences>(
   (ref) {
@@ -50,6 +52,14 @@ class SettingsDrawer extends ConsumerWidget {
         ref.watch(multiReceiptScanProvider).valueOrNull ?? false;
     final deletedCount =
         ref.watch(deletedReceiptsStreamProvider).valueOrNull?.length ?? 0;
+    final storageStats = ref.watch(storageStatsProvider).valueOrNull ??
+        const StorageStats(
+          imageBytes: 0,
+          dataBytes: 0,
+          receiptCount: 0,
+          attachmentCount: 0,
+        );
+
     final profileName = profileState.when(
       data: (user) => user?.fullName ?? 'Set up your profile',
       loading: () => 'Loading profile...',
@@ -84,19 +94,17 @@ class SettingsDrawer extends ConsumerWidget {
       loading: () => 'Loading household...',
       error: (_, _) => 'Household unavailable',
     );
-    return Directionality(
-      textDirection: TextDirection.ltr,
-      child: Drawer(
-        width: 308,
-        backgroundColor: AppColors.card,
-        surfaceTintColor: Colors.transparent,
-        elevation: 12,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.horizontal(right: Radius.circular(28)),
-        ),
-        child: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Drawer(
+      width: 308,
+      backgroundColor: AppColors.card,
+      surfaceTintColor: Colors.transparent,
+      elevation: 12,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.horizontal(right: Radius.circular(28)),
+      ),
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 18, 12, 18),
@@ -279,24 +287,13 @@ class SettingsDrawer extends ConsumerWidget {
                       ),
                     ),
                     _SettingRow(
-                      icon: Icons.backup_rounded,
-                      title: 'Backup & Restore DB',
-                      subtitle: 'Manage your local backup',
-                      onTap: () => showDialog<void>(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: const Text('Backup & Restore'),
-                          content: const Text(
-                            'Database backup and restore will be available soon.',
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(context),
-                              child: const Text('Close'),
-                            ),
-                          ],
-                        ),
-                      ),
+                      icon: Icons.import_export_rounded,
+                      title: 'Export & Import Data',
+                      subtitle: 'Backup or restore JSON & CSV',
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        context.go('/export');
+                      },
                     ),
                   ],
                 ),
@@ -314,40 +311,117 @@ class SettingsDrawer extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Icon(
-                            Icons.storage_rounded,
-                            size: 18,
-                            color: AppColors.darkGoldText,
-                          ),
-                          const SizedBox(width: 8),
                           Expanded(
-                            child: Text(
-                              'Offline SQLite Storage',
-                              style: Theme.of(context).textTheme.labelLarge
-                                  ?.copyWith(
-                                    color: AppColors.darkGoldText,
-                                    fontWeight: FontWeight.w700,
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.storage_rounded,
+                                  size: 18,
+                                  color: AppColors.darkGoldText,
+                                ),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    'Offline SQLite Storage',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelLarge
+                                        ?.copyWith(
+                                          color: AppColors.darkGoldText,
+                                          fontWeight: FontWeight.w700,
+                                        ),
                                   ),
+                                ),
+                              ],
                             ),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            formatBytes(storageStats.totalBytes),
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleSmall
+                                ?.copyWith(
+                                  color: AppColors.darkGoldText,
+                                  fontWeight: FontWeight.w800,
+                                ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 10),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(999),
-                        child: const LinearProgressIndicator(
-                          value: 0.37,
+                        child: LinearProgressIndicator(
+                          value: storageStats.totalBytes > 0
+                              ? (storageStats.imageBytes / storageStats.totalBytes)
+                                  .clamp(0.05, 1.0)
+                              : 0.0,
                           minHeight: 6,
-                          backgroundColor: Color(0xFFFDE68A),
+                          backgroundColor: const Color(0xFFE5E7EB),
+                          color: AppColors.primary,
                         ),
                       ),
                       const SizedBox(height: 8),
-                      Text(
-                        '18.4 MB',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: AppColors.darkGoldText,
-                          fontWeight: FontWeight.w600,
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Images: ${formatBytes(storageStats.imageBytes)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(
+                                    color: AppColors.darkGoldText,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Data: ${formatBytes(storageStats.dataBytes)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(
+                                  color: AppColors.darkGoldText,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () => _showClearDataDialog(context, ref),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.darkGoldText,
+                            backgroundColor: Colors.white,
+                            side: const BorderSide(color: Color(0xFFFDE68A)),
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          icon: const Icon(Icons.delete_sweep_rounded, size: 16),
+                          label: const Text(
+                            'Manage & Clear Data',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -357,8 +431,7 @@ class SettingsDrawer extends ConsumerWidget {
             ],
           ),
         ),
-      ),
-    );
+      );
   }
 
   String _taxLabel(String? province) => switch (province) {
@@ -369,6 +442,13 @@ class SettingsDrawer extends ConsumerWidget {
     'Nova Scotia' => 'HST 15%',
     _ => 'HST 13%',
   };
+
+  void _showClearDataDialog(BuildContext context, WidgetRef ref) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => _ClearDataDialog(ref: ref),
+    );
+  }
 
   void _showTrashRetentionDialog(
     BuildContext context,
@@ -443,6 +523,291 @@ class SettingsDrawer extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+enum _ClearDataMode { range, all }
+
+class _ClearDataDialog extends StatefulWidget {
+  const _ClearDataDialog({required this.ref});
+
+  final WidgetRef ref;
+
+  @override
+  State<_ClearDataDialog> createState() => _ClearDataDialogState();
+}
+
+class _ClearDataDialogState extends State<_ClearDataDialog> {
+  _ClearDataMode _mode = _ClearDataMode.range;
+  DateTime? _fromDate;
+  DateTime? _toDate;
+  bool _deleting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _fromDate = null;
+    _toDate = now.subtract(const Duration(days: 30));
+  }
+
+  void _applyPreset(int days) {
+    final now = DateTime.now();
+    setState(() {
+      _mode = _ClearDataMode.range;
+      if (days == 0) {
+        _fromDate = null;
+        _toDate = null;
+      } else {
+        _fromDate = null;
+        _toDate = now.subtract(Duration(days: days));
+      }
+    });
+  }
+
+  Future<void> _pickFromDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _fromDate ?? DateTime.now(),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked != null) {
+      setState(() {
+        _mode = _ClearDataMode.range;
+        _fromDate = picked;
+      });
+    }
+  }
+
+  Future<void> _pickToDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _toDate ?? DateTime.now(),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked != null) {
+      setState(() {
+        _mode = _ClearDataMode.range;
+        _toDate = picked;
+      });
+    }
+  }
+
+  Future<void> _performClear() async {
+    setState(() => _deleting = true);
+    final repo = widget.ref.read(receiptRepositoryProvider);
+    var deletedCount = 0;
+
+    try {
+      if (_mode == _ClearDataMode.all) {
+        deletedCount = await repo.clearAllReceiptData();
+      } else {
+        deletedCount = await repo.clearReceiptsInDateRange(_fromDate, _toDate);
+      }
+
+      widget.ref.invalidate(receiptsStreamProvider);
+      widget.ref.invalidate(deletedReceiptsStreamProvider);
+      widget.ref.invalidate(storageStatsProvider);
+
+      if (!mounted) return;
+      Navigator.pop(context);
+
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              _mode == _ClearDataMode.all
+                  ? 'All local receipts and images permanently deleted.'
+                  : 'Permanently deleted $deletedCount receipts in date range.',
+            ),
+          ),
+        );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _deleting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not clear data: $error')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fromStr = _fromDate == null
+        ? 'From Start'
+        : DateFormat('yyyy-MM-dd').format(_fromDate!);
+    final toStr = _toDate == null
+        ? 'To End'
+        : DateFormat('yyyy-MM-dd').format(_toDate!);
+
+    return AlertDialog(
+      title: const Row(
+        children: [
+          Icon(Icons.delete_forever_rounded, color: Color(0xFFDC2626)),
+          SizedBox(width: 8),
+          Text('Manage & Clear Data'),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Select whether to clear all receipts or delete records by date range:',
+              style: TextStyle(fontSize: 12, color: AppColors.mutedText),
+            ),
+            const SizedBox(height: 12),
+            SegmentedButton<_ClearDataMode>(
+              showSelectedIcon: false,
+              style: ButtonStyle(
+                visualDensity: VisualDensity.compact,
+                textStyle: const WidgetStatePropertyAll(
+                  TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                ),
+                backgroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.selected)
+                      ? AppColors.primaryContainer
+                      : AppColors.card,
+                ),
+                foregroundColor:
+                    const WidgetStatePropertyAll(AppColors.onPrimary),
+                side: const WidgetStatePropertyAll(
+                  BorderSide(color: AppColors.border),
+                ),
+              ),
+              segments: const [
+                ButtonSegment(
+                  value: _ClearDataMode.range,
+                  label: Text('By Date Range'),
+                ),
+                ButtonSegment(
+                  value: _ClearDataMode.all,
+                  label: Text('Clear All Data'),
+                ),
+              ],
+              selected: {_mode},
+              onSelectionChanged: (selection) =>
+                  setState(() => _mode = selection.first),
+            ),
+            if (_mode == _ClearDataMode.range) ...[
+              const SizedBox(height: 14),
+              const Text(
+                'Presets',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    label: const Text('Older than 30 Days',
+                        style: TextStyle(fontSize: 11)),
+                    selected: false,
+                    onSelected: (_) => _applyPreset(30),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Older than 90 Days',
+                        style: TextStyle(fontSize: 11)),
+                    selected: false,
+                    onSelected: (_) => _applyPreset(90),
+                  ),
+                  ChoiceChip(
+                    label: const Text('All Time',
+                        style: TextStyle(fontSize: 11)),
+                    selected: false,
+                    onSelected: (_) => _applyPreset(0),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _pickFromDate,
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 8),
+                      ),
+                      icon: const Icon(Icons.calendar_today_rounded, size: 14),
+                      label:
+                          Text(fromStr, style: const TextStyle(fontSize: 11)),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _pickToDate,
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 8),
+                      ),
+                      icon: const Icon(Icons.event_rounded, size: 14),
+                      label: Text(toStr, style: const TextStyle(fontSize: 11)),
+                    ),
+                  ),
+                ],
+              ),
+            ] else ...[
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEE2E2),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFFCA5A5)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.warning_amber_rounded,
+                        color: Color(0xFFDC2626), size: 20),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'PERMANENT DELETION: All receipt records, line items, and scanned images will be permanently erased.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF991B1B),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _deleting ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _deleting ? null : _performClear,
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFFDC2626),
+            foregroundColor: Colors.white,
+          ),
+          child: _deleting
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.white),
+                )
+              : Text(_mode == _ClearDataMode.all
+                  ? 'Delete All Data'
+                  : 'Delete Selected Range'),
+        ),
+      ],
     );
   }
 }
