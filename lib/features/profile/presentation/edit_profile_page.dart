@@ -115,16 +115,110 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
   }
 
   Future<void> _pickAvatar() async {
+    final currentAvatar = _avatarBytes ?? widget.profile.avatarBytes;
+    final hasAvatar = currentAvatar != null && currentAvatar.isNotEmpty;
+
+    final choice = await showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: AppColors.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Change Profile Photo',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+              const SizedBox(height: 16),
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryContainer,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.photo_camera_front_rounded,
+                    color: AppColors.darkGoldText,
+                  ),
+                ),
+                title: const Text('Take a Selfie'),
+                subtitle: const Text('Use front camera for a new photo'),
+                onTap: () => Navigator.pop(context, ImageSource.camera),
+              ),
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF3F4F6),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.photo_library_rounded,
+                    color: AppColors.onPrimary,
+                  ),
+                ),
+                title: const Text('Choose Image'),
+                subtitle: const Text('Select from gallery or files'),
+                onTap: () => Navigator.pop(context, ImageSource.gallery),
+              ),
+              if (hasAvatar)
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEE2E2),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.delete_outline_rounded,
+                      color: Color(0xFFDC2626),
+                    ),
+                  ),
+                  title: const Text(
+                    'Remove Photo',
+                    style: TextStyle(color: Color(0xFFDC2626)),
+                  ),
+                  onTap: () {
+                    Navigator.pop(context);
+                    setState(() => _avatarBytes = Uint8List(0));
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (choice == null) return;
+
     try {
-      final image = await _picker.pickImage(source: ImageSource.gallery);
+      final image = await _picker.pickImage(
+        source: choice,
+        preferredCameraDevice: choice == ImageSource.camera
+            ? CameraDevice.front
+            : CameraDevice.rear,
+      );
       if (image == null) return;
       final bytes = await image.readAsBytes();
+      if (bytes.isEmpty) return;
       if (mounted) setState(() => _avatarBytes = bytes);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not select profile photo: $error')),
-        );
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('Could not set profile photo: $error'),
+            ),
+          );
       }
     }
   }
