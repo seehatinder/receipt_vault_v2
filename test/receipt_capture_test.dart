@@ -128,6 +128,9 @@ TOTAL 53.98
             notes: '',
             createdAt: now,
             updatedAt: now,
+            isDeleted: false,
+            deletedAt: null,
+            syncStatus: 'pending',
           ),
           items: [
             ReceiptItem(
@@ -185,7 +188,7 @@ TOTAL 53.98
     );
 
     test(
-      'delete cascades to associated items, mappings, and attachments',
+      'soft delete preserves receipt data until permanent deletion',
       () async {
         final now = DateTime.utc(2026, 4, 15);
         const receiptId = 'receipt-delete-test';
@@ -210,6 +213,9 @@ TOTAL 53.98
             notes: '',
             createdAt: now,
             updatedAt: now,
+            isDeleted: false,
+            deletedAt: null,
+            syncStatus: 'pending',
           ),
           items: [
             ReceiptItem(
@@ -238,6 +244,25 @@ TOTAL 53.98
         );
 
         await repository.deleteReceipt(receiptId);
+
+        expect(
+          (await database.select(database.receipts).get()).single.isDeleted,
+          isTrue,
+        );
+        expect(
+          await database.select(database.receiptItems).get(),
+          hasLength(1),
+        );
+        expect(
+          await database.select(database.itemCategories).get(),
+          hasLength(1),
+        );
+        expect(
+          await database.select(database.receiptAttachments).get(),
+          hasLength(1),
+        );
+
+        await repository.permanentlyDeleteReceipt(receiptId);
 
         expect(await database.select(database.receiptItems).get(), isEmpty);
         expect(await database.select(database.itemCategories).get(), isEmpty);

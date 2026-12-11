@@ -42,6 +42,23 @@ void main() {
 
     expect(find.text('Jordan Household'), findsOneWidget);
     expect(find.text('4 active family members'), findsOneWidget);
+    final captureButton = find.bySemanticsLabel('Capture');
+    final captureBounds = tester.getRect(captureButton);
+    final navigationBarBounds = tester.getRect(find.byType(BottomAppBar));
+    expect(captureBounds.width, 68);
+    expect(captureBounds.height, 68);
+    expect(captureBounds.bottom, closeTo(navigationBarBounds.bottom, 10));
+    expect(navigationBarBounds.top - captureBounds.top, closeTo(11, 2));
+    for (final label in ['Dashboard', 'Receipts', 'Family', 'Reports']) {
+      expect(
+        tester.getRect(find.byKey(ValueKey('navigation-item-$label'))).bottom,
+        closeTo(captureBounds.bottom, 10),
+      );
+    }
+    final captureIcon = tester.widget<Icon>(
+      find.byIcon(Icons.camera_alt_rounded),
+    );
+    expect(captureIcon.size, 32);
 
     await tester.tap(find.byTooltip('Open profile'));
     await tester.pumpAndSettle();
@@ -115,12 +132,12 @@ void main() {
     await tester.tap(find.text('+ Add Member'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Add family member'), findsOneWidget);
+    expect(find.text('Add Family Member'), findsOneWidget);
     expect(find.byType(BottomAppBar), findsNothing);
     expect(find.byTooltip('Capture receipt'), findsNothing);
-    expect(find.byTooltip('Back'), findsOneWidget);
+    expect(find.byTooltip('Close'), findsOneWidget);
     expect(find.byIcon(Icons.photo_camera_rounded), findsOneWidget);
-    await tester.tap(find.byTooltip('Back'));
+    await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(find.text('Family members'), findsOneWidget);
     expect(find.byType(BottomAppBar), findsOneWidget);
@@ -134,7 +151,7 @@ void main() {
     );
     await tester.drag(find.byType(ListView).last, const Offset(0, -300));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Send Invite'));
+    await tester.tap(find.text('Add Member'));
     await tester.pumpAndSettle();
 
     expect(find.text('Robin Jordan added to Smith Family'), findsOneWidget);

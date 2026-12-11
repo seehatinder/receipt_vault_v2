@@ -168,6 +168,9 @@ class _SaveReceiptModalState extends ConsumerState<SaveReceiptModal> {
         notes: _notes.text.trim(),
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
+        isDeleted: false,
+        deletedAt: null,
+        syncStatus: 'pending',
       );
       final attachments = widget.result.attachments
           .map(

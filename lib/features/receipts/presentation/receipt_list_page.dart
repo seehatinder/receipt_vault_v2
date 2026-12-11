@@ -56,6 +56,66 @@ class _ReceiptListPageState extends ConsumerState<ReceiptListPage> {
     );
   }
 
+  Future<void> _confirmMoveToTrash(String receiptId) async {
+    final retentionDays =
+        ref.read(trashRetentionDaysProvider).valueOrNull ?? 30;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Move to Deleted?'),
+        content: Text(
+          'This receipt will be permanently deleted after $retentionDays days.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Move to Deleted'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await ref.read(receiptRepositoryProvider).moveReceiptToTrash(receiptId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: const Text('Receipt moved to Deleted.'),
+            action: SnackBarAction(
+              label: 'Undo',
+              onPressed: () async {
+                try {
+                  await ref
+                      .read(receiptRepositoryProvider)
+                      .restoreReceipt(receiptId);
+                } catch (error) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Could not restore receipt: $error'),
+                      ),
+                    );
+                  }
+                }
+              },
+            ),
+          ),
+        );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not move receipt to Deleted: $error')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen<ReceiptSearchFilter>(receiptSearchFilterProvider, (
@@ -72,6 +132,8 @@ class _ReceiptListPageState extends ConsumerState<ReceiptListPage> {
     final filter = ref.watch(receiptSearchFilterProvider);
     final receiptState = ref.watch(receiptsStreamProvider);
     final receipts = ref.watch(filteredReceiptsProvider);
+    final deletedCount =
+        ref.watch(deletedReceiptsStreamProvider).valueOrNull?.length ?? 0;
     if (receiptState.isLoading && !receiptState.hasValue) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -138,6 +200,11 @@ class _ReceiptListPageState extends ConsumerState<ReceiptListPage> {
                 count: filter.activeFilterCount,
                 onPressed: _openFilters,
               ),
+              const SizedBox(width: 8),
+              _DeletedReceiptsButton(
+                count: deletedCount,
+                onPressed: () => context.push('/deleted'),
+              ),
             ],
           ),
         ),
@@ -189,12 +256,69 @@ class _ReceiptListPageState extends ConsumerState<ReceiptListPage> {
                   itemBuilder: (context, index) => _ReceiptTile(
                     details: receipts[index],
                     query: filter.query,
+                    onDelete: () =>
+                        _confirmMoveToTrash(receipts[index].receipt.id),
                   ),
                 ),
         ),
       ],
     );
   }
+}
+
+class _DeletedReceiptsButton extends StatelessWidget {
+  const _DeletedReceiptsButton({required this.count, required this.onPressed});
+
+  final int count;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 48,
+    height: 52,
+    child: Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: IconButton.filledTonal(
+            tooltip: 'Deleted receipts',
+            onPressed: onPressed,
+            style: IconButton.styleFrom(
+              backgroundColor: AppColors.softGoldSurface,
+              foregroundColor: AppColors.darkGoldText,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(color: AppColors.border),
+              ),
+            ),
+            icon: const Icon(Icons.delete_outline_rounded),
+          ),
+        ),
+        if (count > 0)
+          Positioned(
+            right: -3,
+            top: -4,
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+              decoration: const BoxDecoration(
+                color: AppColors.primary,
+                shape: BoxShape.circle,
+              ),
+              child: Text(
+                '$count',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AppColors.onPrimary,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 class _FilterButton extends StatelessWidget {
@@ -417,10 +541,15 @@ class _PopupFilterChip<T> extends StatelessWidget {
 }
 
 class _ReceiptTile extends StatelessWidget {
-  const _ReceiptTile({required this.details, required this.query});
+  const _ReceiptTile({
+    required this.details,
+    required this.query,
+    required this.onDelete,
+  });
 
   final ReceiptWithDetails details;
   final String query;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -434,11 +563,25 @@ class _ReceiptTile extends StatelessWidget {
           foregroundColor: AppColors.darkGoldText,
           child: Icon(_sourceIcon(receipt.sourceType)),
         ),
-        title: Text(
-          receipt.merchantName,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w700),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                receipt.merchantName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Move to Deleted',
+              onPressed: onDelete,
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+              icon: const Icon(Icons.delete_outline_rounded),
+            ),
+          ],
         ),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -472,24 +615,29 @@ class _ReceiptTile extends StatelessWidget {
               ),
           ],
         ),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              NumberFormat.currency(name: receipt.currency)
-                  .format(receipt.total),
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            if (receipt.expenseType == ExpenseType.business.name)
-              const Text(
-                'Business',
-                style: TextStyle(
-                  color: AppColors.businessBadgeText,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
+            Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  NumberFormat.currency(name: receipt.currency)
+                      .format(receipt.total),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
-              ),
+                if (receipt.expenseType == ExpenseType.business.name)
+                  const Text(
+                    'Business',
+                    style: TextStyle(
+                      color: AppColors.businessBadgeText,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+              ],
+            ),
           ],
         ),
         onTap: () => context.push('/receipts/${receipt.id}'),

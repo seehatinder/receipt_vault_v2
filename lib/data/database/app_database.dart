@@ -72,6 +72,9 @@ class Receipts extends Table {
   TextColumn get notes => text().withDefault(const Constant(''))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+  BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+  TextColumn get syncStatus => text().withDefault(const Constant('pending'))();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -132,6 +135,15 @@ class ReceiptAttachments extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+class AppSettings extends Table {
+  IntColumn get id => integer()();
+  IntColumn get trashRetentionDays =>
+      integer().withDefault(const Constant(30))();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 @DriftDatabase(
   tables: [
     UserProfiles,
@@ -142,6 +154,7 @@ class ReceiptAttachments extends Table {
     Categories,
     ItemCategories,
     ReceiptAttachments,
+    AppSettings,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -158,13 +171,14 @@ class AppDatabase extends _$AppDatabase {
       );
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (migrator) async {
       await migrator.createAll();
       await seedDefaultsIfEmpty();
+      await _ensureAppSettings();
     },
     onUpgrade: (migrator, from, to) async {
       if (from < 1) {
@@ -203,6 +217,17 @@ class AppDatabase extends _$AppDatabase {
           receiptAttachments.isStitched,
         );
       }
+      if (from >= 4 && from < 8) {
+        await migrator.addColumn(receipts, receipts.isDeleted);
+        await migrator.addColumn(receipts, receipts.deletedAt);
+        await migrator.addColumn(receipts, receipts.syncStatus);
+      }
+      if (from >= 1 && from < 8) {
+        await migrator.createTable(appSettings);
+      }
+      if (from < 8) {
+        await _ensureAppSettings();
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
@@ -234,5 +259,12 @@ class AppDatabase extends _$AppDatabase {
         );
       }
     });
+  }
+
+  Future<void> _ensureAppSettings() async {
+    await into(appSettings).insert(
+      AppSettingsCompanion.insert(id: const Value(1)),
+      mode: InsertMode.insertOrIgnore,
+    );
   }
 }

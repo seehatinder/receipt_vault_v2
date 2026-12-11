@@ -47,11 +47,15 @@ class ReceiptDetailPage extends ConsumerWidget {
   }
 
   Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
+    final retentionDays =
+        ref.read(trashRetentionDaysProvider).valueOrNull ?? 30;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Delete receipt?'),
-        content: const Text('This also deletes its items and attachments.'),
+        title: const Text('Move to Deleted?'),
+        content: Text(
+          'This receipt will be permanently deleted after $retentionDays days.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -59,14 +63,48 @@ class ReceiptDetailPage extends ConsumerWidget {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
+            child: const Text('Move to Deleted'),
           ),
         ],
       ),
     );
     if (confirmed != true) return;
-    await ref.read(receiptRepositoryProvider).deleteReceipt(receiptId);
-    if (context.mounted) context.go('/receipts');
+    try {
+      await ref.read(receiptRepositoryProvider).moveReceiptToTrash(receiptId);
+      if (!context.mounted) return;
+      context.go('/receipts');
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: const Text('Receipt moved to Deleted.'),
+            action: SnackBarAction(
+              label: 'Undo',
+              onPressed: () async {
+                try {
+                  await ref
+                      .read(receiptRepositoryProvider)
+                      .restoreReceipt(receiptId);
+                } catch (error) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Could not restore receipt: $error'),
+                      ),
+                    );
+                  }
+                }
+              },
+            ),
+          ),
+        );
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not move receipt to Deleted: $error')),
+        );
+      }
+    }
   }
 }
 

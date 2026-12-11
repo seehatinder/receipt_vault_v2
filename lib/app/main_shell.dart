@@ -22,33 +22,37 @@ class MainShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen<AsyncValue<void>>(purgeExpiredDeletedReceiptsProvider, (
+      previous,
+      next,
+    ) {
+      if (next.hasError) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not clear expired receipts: ${next.error}'),
+          ),
+        );
+      }
+    });
+    ref.watch(purgeExpiredDeletedReceiptsProvider);
     final isAddingFamilyMember = GoRouterState.of(context).uri.path
         .startsWith('/family/add-member/');
-    final title = isAddingFamilyMember
-        ? 'Add family member'
-        : _titles[navigationShell.currentIndex];
     final profileState = ref.watch(userProfileProvider);
     final profile = profileState.valueOrNull;
 
     return Scaffold(
-      appBar: AppBar(
-        leading: isAddingFamilyMember
-            ? IconButton(
-                tooltip: 'Back',
-                icon: const Icon(Icons.arrow_back_rounded),
-                onPressed: () => context.go('/family'),
-              )
-            : Builder(
+      appBar: isAddingFamilyMember
+          ? null
+          : AppBar(
+              leading: Builder(
                 builder: (context) => IconButton(
                   tooltip: 'Open settings',
                   icon: const Icon(Icons.menu_rounded),
                   onPressed: () => Scaffold.of(context).openDrawer(),
                 ),
               ),
-        title: Text(title),
-        actions: isAddingFamilyMember
-            ? null
-            : [
+              title: Text(_titles[navigationShell.currentIndex]),
+              actions: [
                 IconButton(
                   tooltip: 'Share or export',
                   onPressed: () {
@@ -75,7 +79,7 @@ class MainShell extends ConsumerWidget {
                   ),
                 ),
               ],
-      ),
+            ),
       drawer: isAddingFamilyMember ? null : const SettingsDrawer(),
       drawerEnableOpenDragGesture: true,
       body: Center(
@@ -109,57 +113,113 @@ class _BottomNavigation extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SafeArea(
     top: false,
-    child: BottomAppBar(
-      color: AppColors.card,
-      surfaceTintColor: Colors.transparent,
-      elevation: 8,
-      height: 78,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+    child: SizedBox(
+      height: 86,
+      child: Stack(
+        clipBehavior: Clip.none,
         children: [
-          Expanded(
-            child: _NavigationItem(
-              label: 'Dashboard',
-              icon: Icons.dashboard_rounded,
-              selected: currentIndex == 0,
-              onTap: () => onTap(0),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 64,
+            child: BottomAppBar(
+              color: AppColors.card,
+              surfaceTintColor: Colors.transparent,
+              elevation: 8,
+              height: 70,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: _NavigationItem(
+                      label: 'Dashboard',
+                      icon: Icons.dashboard_rounded,
+                      selected: currentIndex == 0,
+                      onTap: () => onTap(0),
+                    ),
+                  ),
+                  Expanded(
+                    child: _NavigationItem(
+                      label: 'Receipts',
+                      icon: Icons.receipt_long_rounded,
+                      selected: currentIndex == 1,
+                      onTap: () => onTap(1),
+                    ),
+                  ),
+                  const SizedBox(width: 76),
+                  Expanded(
+                    child: _NavigationItem(
+                      label: 'Family',
+                      icon: Icons.groups_rounded,
+                      selected: currentIndex == 2,
+                      onTap: () => onTap(2),
+                    ),
+                  ),
+                  Expanded(
+                    child: _NavigationItem(
+                      label: 'Reports',
+                      icon: Icons.bar_chart_rounded,
+                      selected: currentIndex == 3,
+                      onTap: () => onTap(3),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          Expanded(
-            child: _NavigationItem(
-              label: 'Receipts',
-              icon: Icons.receipt_long_rounded,
-              selected: currentIndex == 1,
-              onTap: () => onTap(1),
-            ),
-          ),
-          Expanded(
-            child: _NavigationItem(
-              label: 'Scan',
-              icon: Icons.camera_alt_rounded,
-              selected: false,
-              isCapture: true,
-              onTap: onCapture,
-            ),
-          ),
-          Expanded(
-            child: _NavigationItem(
-              label: 'Family',
-              icon: Icons.groups_rounded,
-              selected: currentIndex == 2,
-              onTap: () => onTap(2),
-            ),
-          ),
-          Expanded(
-            child: _NavigationItem(
-              label: 'Reports',
-              icon: Icons.bar_chart_rounded,
-              selected: currentIndex == 3,
-              onTap: () => onTap(3),
-            ),
+          Positioned(
+            bottom: 4,
+            left: 0,
+            right: 0,
+            height: 74,
+            child: Center(child: _CaptureNavigationButton(onTap: onCapture)),
           ),
         ],
+      ),
+    ),
+  );
+}
+
+class _CaptureNavigationButton extends StatelessWidget {
+  const _CaptureNavigationButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Capture',
+    child: Container(
+      width: 68,
+      height: 68,
+      decoration: BoxDecoration(
+        color: AppColors.primary,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 3.5),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x26000000),
+            blurRadius: 8,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: const Center(
+            child: Icon(
+              Icons.camera_alt_rounded,
+              size: 32,
+              color: AppColors.onPrimary,
+            ),
+          ),
+        ),
       ),
     ),
   );
@@ -171,14 +231,12 @@ class _NavigationItem extends StatelessWidget {
     required this.icon,
     required this.selected,
     required this.onTap,
-    this.isCapture = false,
   });
 
   final String label;
   final IconData icon;
   final bool selected;
   final VoidCallback onTap;
-  final bool isCapture;
 
   @override
   Widget build(BuildContext context) {
@@ -192,29 +250,24 @@ class _NavigationItem extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         onTap: onTap,
         child: SizedBox(
-          height: 68,
+          key: ValueKey('navigation-item-$label'),
+          height: 64,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
-                width: isCapture ? 42 : 52,
+                width: 52,
                 height: 34,
                 decoration: BoxDecoration(
-                  color: isCapture
-                      ? AppColors.primary
-                      : selected
+                  color: selected
                       ? AppColors.primaryContainer
                       : Colors.transparent,
-                  borderRadius: BorderRadius.circular(isCapture ? 12 : 999),
+                  borderRadius: BorderRadius.circular(999),
                 ),
                 alignment: Alignment.center,
-                child: Icon(
-                  icon,
-                  size: 22,
-                  color: isCapture ? AppColors.onPrimary : activeColor,
-                ),
+                child: Icon(icon, size: 24, color: activeColor),
               ),
               const SizedBox(height: 3),
               Text(
@@ -223,10 +276,8 @@ class _NavigationItem extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: isCapture ? AppColors.onPrimary : activeColor,
-                  fontWeight: selected || isCapture
-                      ? FontWeight.w700
-                      : FontWeight.w500,
+                  color: activeColor,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 ),
               ),
             ],

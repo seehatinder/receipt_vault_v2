@@ -187,6 +187,9 @@ ReceiptWithDetails _details({
       notes: 'test note',
       createdAt: date,
       updatedAt: date,
+      isDeleted: false,
+      deletedAt: null,
+      syncStatus: 'pending',
     ),
     items: [
       ReceiptItem(

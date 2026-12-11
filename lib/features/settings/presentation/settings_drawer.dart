@@ -42,6 +42,10 @@ class SettingsDrawer extends ConsumerWidget {
     final familyMembersState = familyGroup == null
         ? null
         : ref.watch(familyMembersProvider(familyGroup.id));
+    final retentionDays =
+        ref.watch(trashRetentionDaysProvider).valueOrNull ?? 30;
+    final deletedCount =
+        ref.watch(deletedReceiptsStreamProvider).valueOrNull?.length ?? 0;
     final profileName = profileState.when(
       data: (user) => user?.fullName ?? 'Set up your profile',
       loading: () => 'Loading profile...',
@@ -209,10 +213,6 @@ class SettingsDrawer extends ConsumerWidget {
                             .setAutoEnhanceScans,
                       ),
                     ),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Divider(height: 1),
-                    ),
                     _SettingRow(
                       icon: Icons.groups_rounded,
                       title: 'Family Group',
@@ -221,6 +221,26 @@ class SettingsDrawer extends ConsumerWidget {
                         Navigator.of(context).pop();
                         context.go('/family');
                       },
+                    ),
+                    _SettingRow(
+                      icon: Icons.delete_outline_rounded,
+                      title: 'Deleted Receipts',
+                      subtitle: '$deletedCount receipts',
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        context.push('/deleted');
+                      },
+                    ),
+                    _SettingRow(
+                      icon: Icons.delete_sweep_outlined,
+                      title: 'Deleted Receipts Retention',
+                      subtitle:
+                          'Automatically removed after $retentionDays days',
+                      onTap: () => _showTrashRetentionDialog(
+                        context,
+                        ref,
+                        retentionDays,
+                      ),
                     ),
                     _SettingRow(
                       icon: Icons.backup_rounded,
@@ -303,6 +323,104 @@ class SettingsDrawer extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _showTrashRetentionDialog(
+    BuildContext context,
+    WidgetRef ref,
+    int currentDays,
+  ) async {
+    final customDaysController = TextEditingController();
+    var selectedDays = currentDays;
+    String? errorText;
+    final days = await showDialog<int>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Deleted Receipts Retention'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  children: [7, 14, 30, 60, 90]
+                      .map(
+                        (days) => ChoiceChip(
+                          label: Text('$days days'),
+                          selected: selectedDays == days,
+                          selectedColor: AppColors.primaryContainer,
+                          onSelected: (_) => setDialogState(() {
+                            selectedDays = days;
+                            customDaysController.clear();
+                            errorText = null;
+                          }),
+                        ),
+                      )
+                      .toList(),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: customDaysController,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: 'Custom days (minimum 1)',
+                    border: const OutlineInputBorder(),
+                    errorText: errorText,
+                  ),
+                  onChanged: (value) => setDialogState(() {
+                    errorText = null;
+                    final custom = int.tryParse(value);
+                    if (custom != null && custom >= 1) selectedDays = custom;
+                  }),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Deleted receipts are automatically removed after '
+                  '$selectedDays days.',
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: AppColors.mutedText),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final custom = customDaysController.text.trim();
+                final chosen = custom.isEmpty
+                    ? selectedDays
+                    : int.tryParse(custom);
+                if (chosen == null || chosen < 1) {
+                  setDialogState(
+                    () => errorText = 'Enter a whole number of at least 1.',
+                  );
+                  return;
+                }
+                Navigator.pop(context, chosen);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    customDaysController.dispose();
+    if (days == null) return;
+    try {
+      await ref.read(receiptRepositoryProvider).updateTrashRetentionDays(days);
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update retention: $error')),
+        );
+      }
+    }
   }
 
   String _taxLabel(String? province) => switch (province) {

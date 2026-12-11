@@ -39,6 +39,9 @@ class ReceiptRepository {
       r.notes AS "r.notes",
       r.created_at AS "r.created_at",
       r.updated_at AS "r.updated_at",
+      r.is_deleted AS "r.is_deleted",
+      r.deleted_at AS "r.deleted_at",
+      r.sync_status AS "r.sync_status",
       i.id AS "i.id",
       i.receipt_id AS "i.receipt_id",
       i.item_name AS "i.item_name",
@@ -126,7 +129,8 @@ class ReceiptRepository {
     return _database
         .customSelect(
           'SELECT DISTINCT merchant_name FROM receipts '
-          "WHERE TRIM(merchant_name) != '' ORDER BY merchant_name COLLATE NOCASE",
+          "WHERE is_deleted = 0 AND TRIM(merchant_name) != '' "
+          'ORDER BY merchant_name COLLATE NOCASE',
           readsFrom: {_database.receipts},
         )
         .watch()
@@ -141,10 +145,30 @@ class ReceiptRepository {
         .map((receipts) => receipts.isEmpty ? null : receipts.first);
   }
 
-  Stream<List<ReceiptWithDetails>> _watchJoinedReceipts({String? receiptId}) {
-    final query = receiptId == null
-        ? _selectReceiptWithDetails
-        : '$_selectReceiptWithDetails WHERE r.id = ?';
+  Stream<List<ReceiptWithDetails>> watchDeletedReceipts() {
+    return _watchJoinedReceipts(deletedOnly: true).map((receipts) {
+      receipts.sort(
+        (left, right) =>
+            (right.receipt.deletedAt ?? DateTime.fromMillisecondsSinceEpoch(0))
+                .compareTo(
+                  left.receipt.deletedAt ??
+                      DateTime.fromMillisecondsSinceEpoch(0),
+                ),
+      );
+      return receipts;
+    });
+  }
+
+  Stream<List<ReceiptWithDetails>> _watchJoinedReceipts({
+    String? receiptId,
+    bool deletedOnly = false,
+  }) {
+    final conditions = <String>[
+      if (receiptId != null) 'r.id = ?',
+      deletedOnly ? 'r.is_deleted = 1' : 'r.is_deleted = 0',
+    ];
+    final query =
+        '$_selectReceiptWithDetails WHERE ${conditions.join(' AND ')}';
     return _database
         .customSelect(
           query,
@@ -273,11 +297,100 @@ class ReceiptRepository {
   }
 
   Future<void> deleteReceipt(String receiptId) async {
-    final deleted = await (_database.delete(
+    await moveReceiptToTrash(receiptId);
+  }
+
+  Future<void> moveReceiptToTrash(String receiptId) async {
+    final updated =
+        await (_database.update(
+          _database.receipts,
+        )..where((receipt) => receipt.id.equals(receiptId))).write(
+          ReceiptsCompanion(
+            isDeleted: const Value(true),
+            deletedAt: Value(DateTime.now()),
+            syncStatus: const Value('pending'),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+    if (updated == 0) throw StateError('Receipt $receiptId no longer exists.');
+  }
+
+  Future<void> restoreReceipt(String receiptId) async {
+    final updated =
+        await (_database.update(
+          _database.receipts,
+        )..where((receipt) => receipt.id.equals(receiptId))).write(
+          const ReceiptsCompanion(
+            isDeleted: Value(false),
+            deletedAt: Value(null),
+            syncStatus: Value('pending'),
+          ),
+        );
+    if (updated == 0) throw StateError('Receipt $receiptId no longer exists.');
+  }
+
+  Future<void> permanentlyDeleteReceipt(String receiptId) async {
+    await _database.transaction(() async {
+      await (_database.delete(
+        _database.receiptItems,
+      )..where((item) => item.receiptId.equals(receiptId))).go();
+      await (_database.delete(
+        _database.receiptAttachments,
+      )..where((attachment) => attachment.receiptId.equals(receiptId))).go();
+      final deleted = await (_database.delete(
+        _database.receipts,
+      )..where((receipt) => receipt.id.equals(receiptId))).go();
+      if (deleted == 0) {
+        throw StateError('Receipt $receiptId no longer exists.');
+      }
+    });
+  }
+
+  Future<int> purgeExpiredDeletedReceipts(int retentionDays) async {
+    if (retentionDays < 1) {
+      throw ArgumentError.value(retentionDays, 'retentionDays', 'Must be >= 1');
+    }
+    final cutoff = DateTime.now().subtract(Duration(days: retentionDays));
+    final expired =
+        await (_database.select(_database.receipts)..where(
+              (receipt) =>
+                  receipt.isDeleted &
+                  receipt.deletedAt.isSmallerThanValue(cutoff),
+            ))
+            .get();
+    for (final receipt in expired) {
+      await permanentlyDeleteReceipt(receipt.id);
+    }
+    return expired.length;
+  }
+
+  Stream<int> watchTrashRetentionDays() {
+    return (_database.select(_database.appSettings)
+          ..where((settings) => settings.id.equals(1)))
+        .watchSingle()
+        .map((settings) => settings.trashRetentionDays);
+  }
+
+  Future<void> updateTrashRetentionDays(int days) async {
+    if (days < 1) {
+      throw ArgumentError.value(days, 'days', 'Must be at least one day.');
+    }
+    await _database
+        .into(_database.appSettings)
+        .insertOnConflictUpdate(
+          AppSettingsCompanion.insert(
+            id: const Value(1),
+            trashRetentionDays: Value(days),
+          ),
+        );
+  }
+
+  Future<void> emptyDeletedReceipts() async {
+    final deleted = await (_database.select(
       _database.receipts,
-    )..where((receipt) => receipt.id.equals(receiptId))).go();
-    if (deleted == 0) {
-      throw StateError('Receipt $receiptId no longer exists.');
+    )..where((receipt) => receipt.isDeleted)).get();
+    for (final receipt in deleted) {
+      await permanentlyDeleteReceipt(receipt.id);
     }
   }
 }

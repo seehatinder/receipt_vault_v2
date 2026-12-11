@@ -535,113 +535,202 @@ class _AddFamilyMemberPageState extends ConsumerState<AddFamilyMemberPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(20),
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border.all(color: AppColors.border),
+      ),
       child: Form(
         key: _formKey,
-        child: ListView(
+        child: Column(
           children: [
-            const SizedBox(height: 12),
-            Center(
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: _pickAvatar,
-                child: Stack(
-                  alignment: Alignment.bottomRight,
-                  children: [
-                    ProfileAvatar(
-                      avatarBytes: _avatarBytes,
-                      initials: initialsForName(
-                        _nameController.text.isEmpty
-                            ? 'New Member'
-                            : _nameController.text,
-                      ),
-                      radius: 42,
-                      backgroundColor: AppColors.primaryContainer,
-                      textColor: AppColors.darkGoldText,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Add Family Member',
+                      style: Theme.of(context).textTheme.titleLarge
+                          ?.copyWith(fontWeight: FontWeight.w700),
                     ),
-                    const CircleAvatar(
-                      radius: 15,
-                      backgroundColor: AppColors.primary,
-                      child: Icon(
-                        Icons.photo_camera_rounded,
-                        size: 16,
-                        color: AppColors.onPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 18),
-            const SizedBox(height: 18),
-            TextFormField(
-              controller: _nameController,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Member Name',
-                border: OutlineInputBorder(),
-              ),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Member name is required'
-                  : null,
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _emailController,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(
-                labelText: 'Email Address',
-                border: OutlineInputBorder(),
-              ),
-              validator: (value) {
-                final email = value?.trim() ?? '';
-                if (email.isEmpty) return 'Email is required';
-                if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
-                  return 'Enter a valid email address';
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: 18),
-            Text('Member role', style: Theme.of(context).textTheme.labelLarge),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final role in [
-                  FamilyRole.admin,
-                  FamilyRole.member,
-                  FamilyRole.child,
-                ])
-                  ChoiceChip(
-                    label: Text(role.label),
-                    selected: _role == role,
-                    selectedColor: AppColors.primaryContainer,
-                    onSelected: (_) => setState(() => _role = role),
                   ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            FilledButton(
-              onPressed: _saving ? null : _submit,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: AppColors.onPrimary,
-                padding: const EdgeInsets.symmetric(vertical: 15),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => context.pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
               ),
-              child: _saving
-                  ? const SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('Send Invite'),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+                children: [
+                  Center(
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: _pickAvatar,
+                      child: Stack(
+                        alignment: Alignment.bottomRight,
+                        children: [
+                          ProfileAvatar(
+                            avatarBytes: _avatarBytes,
+                            initials: initialsForName(
+                              _nameController.text.isEmpty
+                                  ? 'New Member'
+                                  : _nameController.text,
+                            ),
+                            radius: 42,
+                            backgroundColor: AppColors.primaryContainer,
+                            textColor: AppColors.darkGoldText,
+                          ),
+                          const CircleAvatar(
+                            radius: 15,
+                            backgroundColor: AppColors.primary,
+                            child: Icon(
+                              Icons.photo_camera_rounded,
+                              size: 16,
+                              color: AppColors.onPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  _FamilyFormSectionTitle('MEMBER DETAILS'),
+                  TextFormField(
+                    controller: _nameController,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: _familyInputDecoration('Member Name'),
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Member name is required'
+                        : null,
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: _familyInputDecoration('Email Address'),
+                    validator: (value) {
+                      final email = value?.trim() ?? '';
+                      if (email.isEmpty) return 'Email is required';
+                      if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                          .hasMatch(email)) {
+                        return 'Enter a valid email address';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 20),
+                  _FamilyFormSectionTitle('MEMBER ROLE'),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final role in [
+                        FamilyRole.admin,
+                        FamilyRole.member,
+                        FamilyRole.child,
+                      ])
+                        FilterChip(
+                          label: Text(role.label),
+                          selected: _role == role,
+                          onSelected: (_) => setState(() => _role = role),
+                          showCheckmark: false,
+                          selectedColor: AppColors.primary,
+                          backgroundColor: AppColors.card,
+                          side: BorderSide(
+                            color: _role == role
+                                ? AppColors.primary
+                                : AppColors.border,
+                          ),
+                          labelStyle: TextStyle(
+                            color: AppColors.onPrimary,
+                            fontWeight: _role == role
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            SafeArea(
+              top: false,
+              minimum: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _saving ? null : () => context.pop(),
+                      child: const Text('Cancel'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton(
+                      onPressed: _saving ? null : _submit,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: AppColors.onPrimary,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                      child: _saving
+                          ? const SizedBox.square(
+                              dimension: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Text('Add Member'),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
       ),
     );
   }
+
+  InputDecoration _familyInputDecoration(String label) => InputDecoration(
+    labelText: label,
+    filled: true,
+    fillColor: AppColors.appSurface,
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: const BorderSide(color: AppColors.border),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: const BorderSide(color: AppColors.border),
+    ),
+  );
+}
+
+class _FamilyFormSectionTitle extends StatelessWidget {
+  const _FamilyFormSectionTitle(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Text(
+      title,
+      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+        color: AppColors.mutedText,
+        letterSpacing: 0.8,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
 }
 
 class _LoadError extends StatelessWidget {

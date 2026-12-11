@@ -46,6 +46,23 @@ final receiptsStreamProvider = StreamProvider<List<ReceiptWithDetails>>((ref) {
   return ref.watch(receiptRepositoryProvider).watchAllReceipts();
 });
 
+final deletedReceiptsStreamProvider = StreamProvider<List<ReceiptWithDetails>>((
+  ref,
+) {
+  return ref.watch(receiptRepositoryProvider).watchDeletedReceipts();
+});
+
+final trashRetentionDaysProvider = StreamProvider<int>((ref) {
+  return ref.watch(receiptRepositoryProvider).watchTrashRetentionDays();
+});
+
+final purgeExpiredDeletedReceiptsProvider = FutureProvider<void>((ref) async {
+  final retentionDays = await ref.watch(trashRetentionDaysProvider.future);
+  await ref
+      .watch(receiptRepositoryProvider)
+      .purgeExpiredDeletedReceipts(retentionDays);
+});
+
 final filteredReceiptsProvider = Provider<List<ReceiptWithDetails>>((ref) {
   final receipts = ref.watch(receiptsStreamProvider).valueOrNull ?? const [];
   final filter = ref.watch(receiptSearchFilterProvider);

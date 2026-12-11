@@ -6,6 +6,7 @@ import 'package:receipt_vault_v2/features/family/presentation/family_group_page.
 import 'package:receipt_vault_v2/features/profile/presentation/edit_profile_page.dart';
 import 'package:receipt_vault_v2/features/receipts/presentation/receipt_capture_page.dart';
 import 'package:receipt_vault_v2/features/receipts/presentation/receipt_detail_page.dart';
+import 'package:receipt_vault_v2/features/receipts/presentation/deleted_receipts_page.dart';
 import 'package:receipt_vault_v2/features/receipts/presentation/receipt_list_page.dart';
 import 'package:receipt_vault_v2/features/splash/presentation/splash_page.dart';
 
@@ -72,6 +73,10 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: '/profile',
       builder: (context, state) => const EditProfilePage(),
+    ),
+    GoRoute(
+      path: '/deleted',
+      builder: (context, state) => const DeletedReceiptsPage(),
     ),
   ],
 );

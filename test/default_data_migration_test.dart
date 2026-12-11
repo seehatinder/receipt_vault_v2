@@ -10,7 +10,7 @@ void main() {
     expect(await database.select(database.userProfiles).get(), isEmpty);
     expect(await database.select(database.familyGroups).get(), isEmpty);
     expect(await database.select(database.familyMembers).get(), isEmpty);
-    expect(database.schemaVersion, 7);
+    expect(database.schemaVersion, 8);
   });
 
   test(
@@ -18,6 +18,11 @@ void main() {
     () async {
       final executor = NativeDatabase.memory(
         setup: (database) {
+          database.execute('''
+          CREATE TABLE receipts (
+            id TEXT NOT NULL PRIMARY KEY
+          )
+        ''');
           database.execute('''
           CREATE TABLE receipt_items (
             id TEXT NOT NULL PRIMARY KEY,
@@ -60,6 +65,19 @@ void main() {
       expect(
         attachmentColumns.map((row) => row.read<String>('name')),
         contains('is_stitched'),
+      );
+      final receiptColumns = await database
+          .customSelect('PRAGMA table_info(receipts)')
+          .get();
+      expect(
+        receiptColumns.map((row) => row.read<String>('name')),
+        containsAll(['is_deleted', 'deleted_at', 'sync_status']),
+      );
+      expect(
+        (await database.select(database.appSettings).get())
+            .single
+            .trashRetentionDays,
+        30,
       );
     },
   );
