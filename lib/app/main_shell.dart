@@ -19,7 +19,7 @@ class MainShell extends ConsumerStatefulWidget {
 
 class _MainShellState extends ConsumerState<MainShell> {
   bool _drawerOpen = false;
-  static const _titles = ['Dashboard', 'Receipts', 'Family', 'Reports'];
+  static const _titles = ['Dashboard', 'Receipts', 'Family', 'Export'];
 
   void _goToBranch(int index) {
     widget.navigationShell.goBranch(
@@ -195,8 +195,8 @@ class _BottomNavigation extends StatelessWidget {
                   ),
                   Expanded(
                     child: _NavigationItem(
-                      label: 'Reports',
-                      icon: Icons.bar_chart_rounded,
+                      label: 'Export',
+                      icon: Icons.ios_share_rounded,
                       selected: currentIndex == 3,
                       onTap: () => onTap(3),
                     ),

@@ -1,13 +1,13 @@
 import 'package:go_router/go_router.dart';
 import 'package:receipt_vault_v2/app/main_shell.dart';
 import 'package:receipt_vault_v2/features/dashboard/presentation/household_dashboard_page.dart';
+import 'package:receipt_vault_v2/features/export/presentation/export_page.dart';
 import 'package:receipt_vault_v2/features/family/presentation/family_group_page.dart';
 import 'package:receipt_vault_v2/features/profile/presentation/edit_profile_page.dart';
 import 'package:receipt_vault_v2/features/receipts/presentation/receipt_capture_page.dart';
 import 'package:receipt_vault_v2/features/receipts/presentation/receipt_detail_page.dart';
 import 'package:receipt_vault_v2/features/receipts/presentation/deleted_receipts_page.dart';
 import 'package:receipt_vault_v2/features/receipts/presentation/receipt_list_page.dart';
-import 'package:receipt_vault_v2/features/reports/presentation/reports_page.dart';
 import 'package:receipt_vault_v2/features/splash/presentation/splash_page.dart';
 
 final GoRouter appRouter = GoRouter(
@@ -54,12 +54,16 @@ final GoRouter appRouter = GoRouter(
         StatefulShellBranch(
           routes: [
             GoRoute(
-              path: '/reports',
-              builder: (context, state) => const ReportsPage(),
+              path: '/export',
+              builder: (context, state) => const ExportPage(),
             ),
           ],
         ),
       ],
+    ),
+    GoRoute(
+      path: '/reports',
+      redirect: (context, state) => '/export',
     ),
     GoRoute(
       path: '/capture',

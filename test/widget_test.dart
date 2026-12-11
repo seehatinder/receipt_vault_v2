@@ -53,7 +53,7 @@ void main() {
     expect(captureBounds.height, 74);
     expect(captureBounds.bottom, closeTo(navigationBarBounds.bottom, 10));
     expect(navigationBarBounds.top - captureBounds.top, closeTo(17, 1));
-    for (final label in ['Dashboard', 'Receipts', 'Family', 'Reports']) {
+    for (final label in ['Dashboard', 'Receipts', 'Family', 'Export']) {
       expect(
         tester.getRect(find.byKey(ValueKey('navigation-item-$label'))).bottom,
         closeTo(captureBounds.bottom, 10),
