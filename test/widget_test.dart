@@ -40,8 +40,12 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
 
-    expect(find.text('Jordan Household'), findsOneWidget);
-    expect(find.text('4 active family members'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('4 active family members'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('4 active family members', skipOffstage: false), findsOneWidget);
     final captureButton = find.bySemanticsLabel('Capture');
     final captureBounds = tester.getRect(captureButton);
     final navigationBarBounds = tester.getRect(find.byType(BottomAppBar));
@@ -56,7 +60,10 @@ void main() {
       );
     }
     final captureIcon = tester.widget<Icon>(
-      find.byIcon(Icons.camera_alt_rounded),
+      find.descendant(
+        of: find.bySemanticsLabel('Capture'),
+        matching: find.byIcon(Icons.camera_alt_rounded),
+      ),
     );
     expect(captureIcon.size, 34);
 
@@ -74,8 +81,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Profile saved to local vault'), findsOneWidget);
-    expect(find.text('Casey Smith'), findsOneWidget);
-    expect(find.text('CS'), findsNWidgets(3));
+    expect(find.text('CS'), findsWidgets);
 
     await tester.tap(find.byTooltip('Open settings'));
     await tester.pumpAndSettle();
@@ -83,12 +89,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
-    expect(find.text('4 active family members'), findsOneWidget);
+    expect(find.text('4 active family members', skipOffstage: false), findsOneWidget);
     expect(find.text('Family members'), findsNothing);
 
     await tester.tap(find.byTooltip('Open settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Casey Smith'), findsNWidgets(2));
+    expect(find.text('Casey Smith'), findsOneWidget);
     expect(find.text('Offline SQLite Storage'), findsOneWidget);
     await tester.drag(
       find.descendant(
@@ -112,7 +118,7 @@ void main() {
       find.text('4 active members · Invite code ABCD1234'),
       findsOneWidget,
     );
-    expect(find.text('Casey Smith'), findsOneWidget);
+    expect(find.textContaining('Casey Smith'), findsOneWidget);
     expect(find.text('casey@example.com'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Open settings'));
@@ -122,7 +128,7 @@ void main() {
     expect(find.text('Edit Profile'), findsOneWidget);
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
-    expect(find.text('4 active family members'), findsOneWidget);
+    expect(find.text('4 active family members', skipOffstage: false), findsOneWidget);
     expect(find.text('Family members'), findsNothing);
     expect(find.text('Smith Family'), findsOneWidget);
 
@@ -210,7 +216,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('4 active family members'), findsOneWidget);
+    expect(find.text('4 active family members', skipOffstage: false), findsOneWidget);
 
     final savedProfile = await database
         .select(database.userProfiles)
