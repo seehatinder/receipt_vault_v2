@@ -1,11 +1,72 @@
+import 'dart:ui' show Size;
+
 import 'package:flutter/foundation.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:receipt_vault_v2/data/database/app_database.dart';
 import 'package:receipt_vault_v2/data/services/image_stitch_service.dart';
 import 'package:receipt_vault_v2/data/services/merchant_logo_service.dart';
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 import 'package:uuid/uuid.dart';
+
+List<Object> _prepareMlKitBytes(List<Object> args) {
+  final bytes = args[0] as Uint8List;
+  final isAndroid = args[1] as bool;
+  final decoded = img.decodeImage(bytes);
+  if (decoded == null) {
+    throw const FormatException('Could not decode the cropped receipt.');
+  }
+  var image = img.bakeOrientation(decoded);
+  if (isAndroid && (image.width.isOdd || image.height.isOdd)) {
+    image = img.copyResize(
+      image,
+      width: image.width.isOdd ? image.width - 1 : image.width,
+      height: image.height.isOdd ? image.height - 1 : image.height,
+      interpolation: img.Interpolation.average,
+    );
+  }
+  final width = image.width;
+  final height = image.height;
+  if (isAndroid) {
+    final nv21 = Uint8List(width * height + (width * height ~/ 2));
+    var offset = 0;
+    for (var y = 0; y < height; y++) {
+      for (var x = 0; x < width; x++) {
+        final pixel = image.getPixel(x, y);
+        final luminance = (0.299 * pixel.r + 0.587 * pixel.g + 0.114 * pixel.b)
+            .round();
+        nv21[offset++] = luminance.clamp(0, 255);
+      }
+    }
+    for (var y = 0; y < height; y += 2) {
+      for (var x = 0; x < width; x += 2) {
+        final pixel = image.getPixel(x, y);
+        final red = pixel.r.toDouble();
+        final green = pixel.g.toDouble();
+        final blue = pixel.b.toDouble();
+        final v = (128 + 0.5 * red - 0.419 * green - 0.081 * blue).round();
+        final u = (128 - 0.169 * red - 0.331 * green + 0.5 * blue).round();
+        nv21[offset++] = v.clamp(0, 255);
+        nv21[offset++] = u.clamp(0, 255);
+      }
+    }
+    return [nv21, width, height];
+  }
+
+  final bgra = Uint8List(width * height * 4);
+  var offset = 0;
+  for (var y = 0; y < height; y++) {
+    for (var x = 0; x < width; x++) {
+      final pixel = image.getPixel(x, y);
+      bgra[offset++] = pixel.b.toInt();
+      bgra[offset++] = pixel.g.toInt();
+      bgra[offset++] = pixel.r.toInt();
+      bgra[offset++] = 255;
+    }
+  }
+  return [bgra, width, height];
+}
 
 class ParsedReceiptItem {
   const ParsedReceiptItem({
@@ -68,9 +129,17 @@ class ReceiptOcrService {
     List<XFile> segments, {
     required String sourceType,
     bool isLongStitch = false,
+    List<Uint8List>? imageBytes,
   }) async {
     if (segments.isEmpty) {
       throw ArgumentError('At least one image is required.');
+    }
+    if (imageBytes != null && imageBytes.length != segments.length) {
+      throw ArgumentError.value(
+        imageBytes.length,
+        'imageBytes.length',
+        'The number of image byte arrays must match the image segments.',
+      );
     }
 
     final texts = <String>[];
@@ -85,15 +154,21 @@ class ReceiptOcrService {
 
       for (var index = 0; index < segments.length; index++) {
         final file = segments[index];
-        final bytes = await file.readAsBytes();
+        final bytes = imageBytes == null
+            ? await file.readAsBytes()
+            : imageBytes[index];
         segmentBytes.add(bytes);
         firstSegmentBytes ??= bytes;
         final mimeType = _imageMimeType(file.name);
-        final text = kIsWeb
-            ? _webFallbackReceipt
-            : (await recognizer!.processImage(
-                InputImage.fromFilePath(file.path),
-              )).text;
+        final String text;
+        if (kIsWeb) {
+          text = _webFallbackReceipt;
+        } else {
+          final inputImage = imageBytes == null
+              ? InputImage.fromFilePath(file.path)
+              : await _inputImageFromBytes(bytes);
+          text = (await recognizer!.processImage(inputImage)).text;
+        }
         texts.add(text);
         attachments.add(
           ReceiptAttachment(
@@ -151,6 +226,37 @@ class ReceiptOcrService {
     return parsed.copyWith(
       attachments: attachments,
       isLongStitch: isLongStitch,
+    );
+  }
+
+  Future<InputImage> _inputImageFromBytes(Uint8List bytes) async {
+    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+    final prepared = await compute(_prepareMlKitBytes, <Object>[
+      bytes,
+      isAndroid,
+    ]);
+    final inputBytes = prepared[0] as Uint8List;
+    final width = prepared[1] as int;
+    final height = prepared[2] as int;
+    if (isAndroid) {
+      return InputImage.fromBytes(
+        bytes: inputBytes,
+        metadata: InputImageMetadata(
+          size: Size(width.toDouble(), height.toDouble()),
+          rotation: InputImageRotation.rotation0deg,
+          format: InputImageFormat.nv21,
+          bytesPerRow: width,
+        ),
+      );
+    }
+    return InputImage.fromBytes(
+      bytes: inputBytes,
+      metadata: InputImageMetadata(
+        size: Size(width.toDouble(), height.toDouble()),
+        rotation: InputImageRotation.rotation0deg,
+        format: InputImageFormat.bgra8888,
+        bytesPerRow: width * 4,
+      ),
     );
   }
 

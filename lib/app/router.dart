@@ -35,6 +35,7 @@ final GoRouter appRouter = GoRouter(
           ],
         ),
         StatefulShellBranch(
+          navigatorKey: MainShell.familyNavigatorKey,
           routes: [
             GoRoute(
               path: '/family',

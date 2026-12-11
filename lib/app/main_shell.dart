@@ -6,22 +6,30 @@ import 'package:receipt_vault_v2/app/theme.dart';
 import 'package:receipt_vault_v2/data/providers.dart';
 import 'package:receipt_vault_v2/features/settings/presentation/settings_drawer.dart';
 
-class MainShell extends ConsumerWidget {
+class MainShell extends ConsumerStatefulWidget {
   const MainShell({required this.navigationShell, super.key});
+
+  static final familyNavigatorKey = GlobalKey<NavigatorState>();
 
   final StatefulNavigationShell navigationShell;
 
+  @override
+  ConsumerState<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends ConsumerState<MainShell> {
+  bool _drawerOpen = false;
   static const _titles = ['Dashboard', 'Receipts', 'Family', 'Reports'];
 
   void _goToBranch(int index) {
-    navigationShell.goBranch(
+    widget.navigationShell.goBranch(
       index,
-      initialLocation: index == navigationShell.currentIndex,
+      initialLocation: index == widget.navigationShell.currentIndex,
     );
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     ref.listen<AsyncValue<void>>(purgeExpiredDeletedReceiptsProvider, (
       previous,
       next,
@@ -40,61 +48,89 @@ class MainShell extends ConsumerWidget {
     final profileState = ref.watch(userProfileProvider);
     final profile = profileState.valueOrNull;
 
-    return Scaffold(
-      appBar: isAddingFamilyMember
-          ? null
-          : AppBar(
-              leading: Builder(
-                builder: (context) => IconButton(
-                  tooltip: 'Open settings',
-                  icon: const Icon(Icons.menu_rounded),
-                  onPressed: () => Scaffold.of(context).openDrawer(),
-                ),
-              ),
-              title: Text(_titles[navigationShell.currentIndex]),
-              actions: [
-                IconButton(
-                  tooltip: 'Share or export',
-                  onPressed: () {
-                    ScaffoldMessenger.of(context)
-                      ..hideCurrentSnackBar()
-                      ..showSnackBar(
-                        const SnackBar(content: Text('Export is coming soon.')),
-                      );
-                  },
-                  icon: const Icon(Icons.ios_share_rounded),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(right: 16),
-                  child: IconButton(
-                    tooltip: profileState.hasError
-                        ? 'Profile unavailable: ${profileState.error}'
-                        : 'Open profile',
-                    onPressed: () => context.push('/profile'),
-                    icon: ProfileAvatar(
-                      avatarBytes: profile?.avatarBytes,
-                      initials: initialsForName(profile?.fullName ?? ''),
-                      radius: 20,
-                    ),
+    final shell = widget.navigationShell;
+    final canPopInnerNavigator =
+        GoRouter.of(context).canPop() ||
+        (shell.currentIndex == 2 &&
+            MainShell.familyNavigatorKey.currentState?.canPop() == true) ||
+        _drawerOpen;
+    final canPop = shell.currentIndex == 0 || canPopInnerNavigator;
+    return PopScope<Object?>(
+      canPop: canPop,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        if (shell.currentIndex == 2 &&
+            MainShell.familyNavigatorKey.currentState?.canPop() == true) {
+          MainShell.familyNavigatorKey.currentState!.pop();
+        } else if (canPopInnerNavigator && !_drawerOpen) {
+          context.pop();
+        } else if (shell.currentIndex != 0) {
+          shell.goBranch(0, initialLocation: true);
+        }
+      },
+      child: Scaffold(
+        onDrawerChanged: (isOpened) {
+          if (_drawerOpen != isOpened && mounted) {
+            setState(() => _drawerOpen = isOpened);
+          }
+        },
+        appBar: isAddingFamilyMember
+            ? null
+            : AppBar(
+                leading: Builder(
+                  builder: (context) => IconButton(
+                    tooltip: 'Open settings',
+                    icon: const Icon(Icons.menu_rounded),
+                    onPressed: () => Scaffold.of(context).openDrawer(),
                   ),
                 ),
-              ],
-            ),
-      drawer: isAddingFamilyMember ? null : const SettingsDrawer(),
-      drawerEnableOpenDragGesture: true,
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960),
-          child: SizedBox.expand(child: navigationShell),
+                title: Text(_titles[shell.currentIndex]),
+                actions: [
+                  IconButton(
+                    tooltip: 'Share or export',
+                    onPressed: () {
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          const SnackBar(
+                            content: Text('Export is coming soon.'),
+                          ),
+                        );
+                    },
+                    icon: const Icon(Icons.ios_share_rounded),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 16),
+                    child: IconButton(
+                      tooltip: profileState.hasError
+                          ? 'Profile unavailable: ${profileState.error}'
+                          : 'Open profile',
+                      onPressed: () => context.push('/profile'),
+                      icon: ProfileAvatar(
+                        avatarBytes: profile?.avatarBytes,
+                        initials: initialsForName(profile?.fullName ?? ''),
+                        radius: 20,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+        drawer: isAddingFamilyMember ? null : const SettingsDrawer(),
+        drawerEnableOpenDragGesture: true,
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 960),
+            child: SizedBox.expand(child: shell),
+          ),
         ),
+        bottomNavigationBar: isAddingFamilyMember
+            ? null
+            : _BottomNavigation(
+                currentIndex: shell.currentIndex,
+                onTap: _goToBranch,
+                onCapture: () => context.push('/capture'),
+              ),
       ),
-      bottomNavigationBar: isAddingFamilyMember
-          ? null
-          : _BottomNavigation(
-              currentIndex: navigationShell.currentIndex,
-              onTap: _goToBranch,
-              onCapture: () => context.go('/capture'),
-            ),
     );
   }
 }

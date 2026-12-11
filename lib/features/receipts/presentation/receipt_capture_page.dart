@@ -1,15 +1,19 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show DeviceOrientation;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:receipt_vault_v2/app/theme.dart';
 import 'package:receipt_vault_v2/data/providers.dart';
+import 'package:receipt_vault_v2/data/services/receipt_edge_crop_service.dart';
 import 'package:receipt_vault_v2/data/services/receipt_ocr_service.dart';
+import 'package:receipt_vault_v2/features/receipts/presentation/receipt_edge_adjust_page.dart';
 import 'package:receipt_vault_v2/features/receipts/presentation/save_receipt_modal.dart';
 
 class ReceiptCapturePage extends ConsumerStatefulWidget {
@@ -30,8 +34,13 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
   String? _cameraError;
   FlashMode _flashMode = FlashMode.off;
   bool _processing = false;
-  bool _takingPicture = false;
+  bool _isCapturing = false;
   bool _cameraInitializing = false;
+  bool _autoCrop = true;
+  bool _isAnalyzingFrame = false;
+  DateTime _lastFrameAnalyzedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastLiveEdgeAt = DateTime.fromMillisecondsSinceEpoch(0);
+  List<Offset>? _liveCorners;
   _CaptureMode _captureMode = _CaptureMode.single;
 
   @override
@@ -70,7 +79,8 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
         _cameraError = null;
         _flashMode = FlashMode.off;
       });
-      if (previous != null) await previous.dispose();
+      if (previous != null) await _disposeCamera(previous);
+      if (_autoCrop) await _startLiveEdgeStream(controller);
     } catch (error) {
       if (controller != null) await controller.dispose();
       if (!mounted) return;
@@ -91,7 +101,7 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
       final controller = _cameraController;
       _cameraController = null;
       if (mounted) setState(() {});
-      if (controller != null) unawaited(controller.dispose());
+      if (controller != null) unawaited(_disposeCamera(controller));
     } else if (state == AppLifecycleState.resumed &&
         _cameraController == null) {
       unawaited(_initializeCamera());
@@ -103,22 +113,153 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
     WidgetsBinding.instance.removeObserver(this);
     final controller = _cameraController;
     _cameraController = null;
-    if (controller != null) unawaited(controller.dispose());
+    if (controller != null) unawaited(_disposeCamera(controller));
     super.dispose();
+  }
+
+  Future<void> _disposeCamera(CameraController controller) async {
+    try {
+      if (controller.value.isStreamingImages) {
+        await controller.stopImageStream();
+      }
+    } catch (error) {
+      debugPrint('Could not stop camera image stream during cleanup: $error');
+    }
+    await controller.dispose();
+  }
+
+  Future<void> _startLiveEdgeStream([CameraController? target]) async {
+    if (kIsWeb || !_autoCrop) return;
+    final controller = target ?? _cameraController;
+    if (controller == null ||
+        !controller.value.isInitialized ||
+        controller.value.isStreamingImages) {
+      return;
+    }
+    try {
+      await controller.startImageStream(_analyzeLiveFrame);
+    } catch (error) {
+      if (mounted) {
+        _showError('Live edge detection is unavailable: $error');
+      }
+    }
+  }
+
+  Future<void> _stopLiveEdgeStream([CameraController? target]) async {
+    final controller = target ?? _cameraController;
+    if (controller != null && controller.value.isStreamingImages) {
+      try {
+        await controller.stopImageStream();
+      } catch (error) {
+        if (mounted) _showError('Could not pause live edge detection: $error');
+      }
+    }
+    _isAnalyzingFrame = false;
+    _lastFrameAnalyzedAt = DateTime.fromMillisecondsSinceEpoch(0);
+    if (mounted) setState(() => _liveCorners = null);
+  }
+
+  void _analyzeLiveFrame(CameraImage image) {
+    final now = DateTime.now();
+    if (!_autoCrop ||
+        _isAnalyzingFrame ||
+        now.difference(_lastFrameAnalyzedAt).inMilliseconds < 400) {
+      return;
+    }
+    _isAnalyzingFrame = true;
+    _lastFrameAnalyzedAt = now;
+    try {
+      final controller = _cameraController;
+      if (controller == null || !controller.value.isInitialized) return;
+      final deviceDegrees = switch (controller.value.deviceOrientation) {
+        DeviceOrientation.portraitUp => 0,
+        DeviceOrientation.landscapeLeft => 90,
+        DeviceOrientation.portraitDown => 180,
+        DeviceOrientation.landscapeRight => 270,
+      };
+      final rotation =
+          (controller.description.sensorOrientation - deviceDegrees + 360) %
+          360;
+      final detected = const ReceiptEdgeCropService().detectLiveBoundsFromLuma(
+        image,
+        rotationDegrees: rotation,
+      );
+      if (detected == null) {
+        if (_liveCorners != null &&
+            now.difference(_lastLiveEdgeAt).inMilliseconds > 1200 &&
+            mounted) {
+          setState(() => _liveCorners = null);
+        }
+        return;
+      }
+      _lastLiveEdgeAt = now;
+      final previous = _liveCorners;
+      final smoothed = previous == null || previous.length != detected.length
+          ? detected
+          : List<Offset>.generate(
+              4,
+              (index) => Offset.lerp(previous[index], detected[index], 0.35)!,
+              growable: false,
+            );
+      if (mounted) setState(() => _liveCorners = smoothed);
+    } catch (error) {
+      if (mounted) _showError('Could not analyze camera frame: $error');
+    } finally {
+      _isAnalyzingFrame = false;
+    }
+  }
+
+  Future<void> _setAutoCrop(bool enabled) async {
+    if (_autoCrop == enabled) return;
+    setState(() => _autoCrop = enabled);
+    if (enabled) {
+      await _startLiveEdgeStream();
+    } else {
+      await _stopLiveEdgeStream();
+    }
+  }
+
+  Future<void> _ensureCameraReadyAndStream() async {
+    if (!mounted) return;
+    var controller = _cameraController;
+    if (controller == null || !controller.value.isInitialized) {
+      await _initializeCamera();
+      while (mounted && _cameraInitializing) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      controller = _cameraController;
+    }
+    if (mounted && controller != null && _autoCrop) {
+      await _startLiveEdgeStream(controller);
+    }
+  }
+
+  Future<void> _leaveCapture() async {
+    await _stopLiveEdgeStream();
+    if (!mounted) return;
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    } else {
+      context.go('/dashboard');
+    }
   }
 
   Future<XFile?> _takePicture() async {
     final controller = _cameraController;
     if (controller != null && controller.value.isInitialized) {
+      if (controller.value.isStreamingImages) {
+        await controller.stopImageStream();
+        _isAnalyzingFrame = false;
+      }
       return controller.takePicture();
     }
     return _picker.pickImage(source: ImageSource.camera);
   }
 
   Future<void> _captureSinglePicture() async {
-    if (_processing || _takingPicture) return;
+    if (_processing || _isCapturing) return;
     setState(() => _captureMode = _CaptureMode.single);
-    _takingPicture = true;
+    setState(() => _isCapturing = true);
     try {
       XFile? image;
       try {
@@ -127,22 +268,40 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
         image = await _picker.pickImage(source: ImageSource.camera);
       }
       if (image == null) return;
-      await _processImages([image], sourceType: 'camera');
+      if (_autoCrop) {
+        final bytes = await image.readAsBytes();
+        final cropped = await _adjustCapturedImage(bytes);
+        if (cropped == null) return;
+        await _processImages(
+          [
+            XFile.fromData(
+              cropped,
+              name: 'receipt-cropped.jpg',
+              mimeType: 'image/jpeg',
+            ),
+          ],
+          sourceType: 'camera',
+          imageBytes: [cropped],
+        );
+      } else {
+        await _processImages([image], sourceType: 'camera');
+      }
     } catch (error) {
       _showError('Could not open camera: $error');
     } finally {
-      _takingPicture = false;
+      if (mounted) setState(() => _isCapturing = false);
+      await _ensureCameraReadyAndStream();
     }
   }
 
   Future<void> _captureMultiplePicture() async {
-    if (_processing || _takingPicture) return;
+    if (_processing || _isCapturing) return;
     if (_capturedSegments.length >= 4) {
       _showError('Maximum 4 pictures reached. Tap Done to continue.');
       return;
     }
     setState(() => _captureMode = _CaptureMode.multiple);
-    _takingPicture = true;
+    setState(() => _isCapturing = true);
     try {
       XFile? image;
       try {
@@ -152,18 +311,42 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
       }
       if (image == null) return;
       final selectedImage = image;
-      final bytes = await selectedImage.readAsBytes();
+      var bytes = await selectedImage.readAsBytes();
       if (bytes.isEmpty) throw StateError('The picture could not be read.');
+      if (_autoCrop) {
+        final cropped = await _adjustCapturedImage(bytes);
+        if (cropped == null) return;
+        bytes = cropped;
+      }
       if (!mounted) return;
       setState(() {
-        _capturedFiles.add(selectedImage);
+        _capturedFiles.add(
+          XFile.fromData(
+            bytes,
+            name: 'receipt-segment-${_capturedSegments.length + 1}.jpg',
+            mimeType: 'image/jpeg',
+          ),
+        );
         _capturedSegments.add(bytes);
       });
     } catch (error) {
       _showError('Could not open camera: $error');
     } finally {
-      _takingPicture = false;
+      if (mounted) setState(() => _isCapturing = false);
+      await _ensureCameraReadyAndStream();
     }
+  }
+
+  Future<Uint8List?> _adjustCapturedImage(Uint8List bytes) async {
+    final service = const ReceiptEdgeCropService();
+    final corners = await service.detectReceiptBounds(bytes);
+    if (!mounted) return null;
+    return Navigator.of(context).push<Uint8List>(
+      MaterialPageRoute(
+        builder: (_) =>
+            ReceiptEdgeAdjustPage(imageBytes: bytes, initialCorners: corners),
+      ),
+    );
   }
 
   void _removePicture(int index) {
@@ -187,6 +370,7 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
   Future<void> _processImages(
     List<XFile> files, {
     required String sourceType,
+    List<Uint8List>? imageBytes,
   }) async {
     setState(() {
       _processing = true;
@@ -199,6 +383,7 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
             files,
             sourceType: sourceType,
             isLongStitch: files.length > 1,
+            imageBytes: imageBytes,
           );
       if (mounted) await _showReview(result);
     } catch (error) {
@@ -213,7 +398,11 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
       _showError('Capture at least one picture first.');
       return;
     }
-    await _processImages(List<XFile>.of(_capturedFiles), sourceType: 'camera');
+    await _processImages(
+      List<XFile>.of(_capturedFiles),
+      sourceType: 'camera',
+      imageBytes: List<Uint8List>.of(_capturedSegments),
+    );
   }
 
   Future<void> _toggleFlash() async {
@@ -296,210 +485,255 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.appSurface,
-      appBar: AppBar(
-        title: const Text('Capture receipt'),
-        leading: IconButton(
-          tooltip: 'Back',
-          onPressed: () => context.go('/dashboard'),
-          icon: const Icon(Icons.arrow_back_rounded),
+    return PopScope<Object?>(
+      canPop: Navigator.of(context).canPop(),
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) unawaited(_leaveCapture());
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.appSurface,
+        appBar: AppBar(
+          title: const Text('Capture receipt'),
+          leading: IconButton(
+            tooltip: 'Back',
+            onPressed: _leaveCapture,
+            icon: const Icon(Icons.arrow_back_rounded),
+          ),
         ),
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(
-                color: AppColors.primaryContainer,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.auto_awesome_rounded,
-                    size: 15,
-                    color: AppColors.darkGoldText,
-                  ),
-                  SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      'Auto Logo Detection: ACTIVE',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: AppColors.darkGoldText,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: Container(
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF3F4F6),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      _buildCameraPreview(),
-                      const IgnorePointer(
-                        child: CustomPaint(painter: _ReceiptGuidePainter()),
-                      ),
-                      Positioned.fill(
-                        child: LayoutBuilder(
-                          builder: (context, constraints) => Align(
-                            alignment: Alignment.topCenter,
-                            child: Padding(
-                              padding: EdgeInsets.only(
-                                top: constraints.maxHeight * 0.1,
-                              ),
-                              child: const IgnorePointer(
-                                child: _LogoAreaLabel(),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (!kIsWeb &&
-                          _cameraController?.value.isInitialized == true)
-                        Positioned(
-                          top: 10,
-                          right: 10,
-                          child: Material(
-                            color: AppColors.card.withValues(alpha: 0.88),
-                            shape: const CircleBorder(),
-                            child: IconButton(
-                              tooltip: 'Flash: ${_flashMode.name}',
-                              onPressed: _processing ? null : _toggleFlash,
-                              icon: Icon(_flashIcon),
-                              color: AppColors.onPrimary,
-                              visualDensity: VisualDensity.compact,
-                            ),
-                          ),
-                        ),
-                      if (_cameraController == null && !_processing)
-                        _CameraFallback(
-                          error: _cameraError,
-                          onRetry: _initializeCamera,
-                        ),
-                      if (_capturedSegments.isEmpty && !_processing)
-                        const Positioned(
-                          left: 12,
-                          right: 12,
-                          bottom: 12,
-                          child: Center(child: _HelperHint()),
-                        ),
-                      if (_capturedSegments.isNotEmpty &&
-                          _captureMode == _CaptureMode.multiple)
-                        Positioned(
-                          left: 8,
-                          right: 8,
-                          bottom: 8,
-                          child: _InlineThumbnailStrip(
-                            segments: _capturedSegments,
-                            onRemove: _processing ? null : _removePicture,
-                            onDone: _processing ? null : _scanAndContinue,
-                          ),
-                        ),
-                      if (_processing)
-                        ColoredBox(
-                          color: AppColors.card.withValues(alpha: 0.88),
-                          child: const Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                CircularProgressIndicator(),
-                                SizedBox(height: 12),
-                                Text('Reading text on your device...'),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
                 ),
-              ),
-            ),
-          ),
-          Container(
-            decoration: const BoxDecoration(
-              color: AppColors.card,
-              border: Border(top: BorderSide(color: AppColors.border)),
-            ),
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                decoration: BoxDecoration(
+                  color: AppColors.primaryContainer,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
-                      child: _CaptureAction(
-                        label: 'Single',
-                        icon: Icons.camera_alt_rounded,
-                        primary: true,
-                        selected: _captureMode == _CaptureMode.single,
-                        onPressed: _processing || _takingPicture
-                            ? null
-                            : _captureSinglePicture,
-                      ),
+                    Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 15,
+                      color: AppColors.darkGoldText,
                     ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: _CaptureAction(
-                        label: 'Multiple',
-                        icon: Icons.photo_camera_back_outlined,
-                        softGold: true,
-                        selected: _captureMode == _CaptureMode.multiple,
-                        badge: '${_capturedSegments.length}/4',
-                        onPressed: _processing || _takingPicture
-                            ? null
-                            : _captureMultiplePicture,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: _CaptureAction(
-                        label: 'Gallery',
-                        icon: Icons.photo_library_outlined,
-                        onPressed: _processing || _takingPicture
-                            ? null
-                            : _pickGalleryPicture,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: _CaptureAction(
-                        label: 'PDF / Invoice',
-                        icon: Icons.picture_as_pdf_outlined,
-                        onPressed: _processing || _takingPicture
-                            ? null
-                            : _pickPdf,
+                    SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'Auto Logo Detection: ACTIVE',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: AppColors.darkGoldText,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
             ),
-          ),
-        ],
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF3F4F6),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        _buildCameraPreview(),
+                        if (_liveCorners == null)
+                          const IgnorePointer(
+                            child: CustomPaint(painter: _ReceiptGuidePainter()),
+                          )
+                        else
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: CustomPaint(
+                                painter: _LiveEdgePainter(
+                                  corners: _liveCorners!,
+                                  previewAspectRatio: _previewAspectRatio,
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (_liveCorners == null)
+                          Positioned.fill(
+                            child: LayoutBuilder(
+                              builder: (context, constraints) => Align(
+                                alignment: Alignment.topCenter,
+                                child: Padding(
+                                  padding: EdgeInsets.only(
+                                    top: constraints.maxHeight * 0.1,
+                                  ),
+                                  child: const IgnorePointer(
+                                    child: _LogoAreaLabel(),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (!kIsWeb &&
+                            _cameraController?.value.isInitialized == true)
+                          Positioned(
+                            top: 10,
+                            right: 10,
+                            child: Material(
+                              color: AppColors.card.withValues(alpha: 0.88),
+                              shape: const CircleBorder(),
+                              child: IconButton(
+                                tooltip: 'Flash: ${_flashMode.name}',
+                                onPressed: _processing ? null : _toggleFlash,
+                                icon: Icon(_flashIcon),
+                                color: AppColors.onPrimary,
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ),
+                          ),
+                        if (_cameraController == null && !_processing)
+                          _CameraFallback(
+                            error: _cameraError,
+                            onRetry: _initializeCamera,
+                          ),
+                        if (_capturedSegments.isEmpty && !_processing)
+                          const Positioned(
+                            left: 12,
+                            right: 12,
+                            bottom: 12,
+                            child: Center(child: _HelperHint()),
+                          ),
+                        if (_capturedSegments.isNotEmpty &&
+                            _captureMode == _CaptureMode.multiple)
+                          Positioned(
+                            left: 8,
+                            right: 8,
+                            bottom: 8,
+                            child: _InlineThumbnailStrip(
+                              segments: _capturedSegments,
+                              onRemove: _processing ? null : _removePicture,
+                              onDone: _processing ? null : _scanAndContinue,
+                            ),
+                          ),
+                        if (_processing)
+                          ColoredBox(
+                            color: AppColors.card.withValues(alpha: 0.88),
+                            child: const Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  CircularProgressIndicator(),
+                                  SizedBox(height: 12),
+                                  Text('Reading text on your device...'),
+                                ],
+                              ),
+                            ),
+                          ),
+                        Positioned(
+                          top: 10,
+                          left: 10,
+                          child: _AutoCropToggle(
+                            enabled: _autoCrop,
+                            onChanged: _processing || _isCapturing
+                                ? null
+                                : _setAutoCrop,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Container(
+              decoration: const BoxDecoration(
+                color: AppColors.card,
+                border: Border(top: BorderSide(color: AppColors.border)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      Expanded(
+                        child: _CaptureAction(
+                          label: 'Single',
+                          icon: Icons.camera_alt_rounded,
+                          primary: true,
+                          selected: _captureMode == _CaptureMode.single,
+                          onPressed: _processing || _isCapturing
+                              ? null
+                              : _captureSinglePicture,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: _CaptureAction(
+                          label: 'Multiple',
+                          icon: Icons.photo_camera_back_outlined,
+                          softGold: true,
+                          selected: _captureMode == _CaptureMode.multiple,
+                          badge: '${_capturedSegments.length}/4',
+                          onPressed: _processing || _isCapturing
+                              ? null
+                              : _captureMultiplePicture,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: _CaptureAction(
+                          label: 'Gallery',
+                          icon: Icons.photo_library_outlined,
+                          onPressed: _processing || _isCapturing
+                              ? null
+                              : _pickGalleryPicture,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: _CaptureAction(
+                          label: 'PDF / Invoice',
+                          icon: Icons.picture_as_pdf_outlined,
+                          onPressed: _processing || _isCapturing
+                              ? null
+                              : _pickPdf,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
+  }
+
+  double get _previewAspectRatio {
+    final controller = _cameraController;
+    if (controller == null || !controller.value.isInitialized) return 1;
+    final isPortrait =
+        MediaQuery.orientationOf(context) == Orientation.portrait;
+    return isPortrait
+        ? 1 / controller.value.aspectRatio
+        : controller.value.aspectRatio;
   }
 
   IconData get _flashIcon => switch (_flashMode) {
@@ -813,6 +1047,51 @@ class _HelperHint extends StatelessWidget {
   );
 }
 
+class _AutoCropToggle extends StatelessWidget {
+  const _AutoCropToggle({required this.enabled, required this.onChanged});
+
+  final bool enabled;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: enabled ? AppColors.primaryContainer : const Color(0xFFF3F4F6),
+    borderRadius: BorderRadius.circular(999),
+    child: InkWell(
+      onTap: onChanged == null ? null : () => onChanged!(!enabled),
+      borderRadius: BorderRadius.circular(999),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.crop_free_rounded,
+              size: 15,
+              color: enabled ? const Color(0xFF92400E) : AppColors.mutedText,
+            ),
+            const SizedBox(width: 5),
+            Text(
+              'Auto-Crop',
+              style: TextStyle(
+                color: enabled ? const Color(0xFF92400E) : AppColors.mutedText,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(width: 5),
+            Icon(
+              enabled ? Icons.toggle_on_rounded : Icons.toggle_off_rounded,
+              size: 18,
+              color: enabled ? const Color(0xFF92400E) : AppColors.mutedText,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class _ReceiptGuidePainter extends CustomPainter {
   const _ReceiptGuidePainter();
 
@@ -825,7 +1104,7 @@ class _ReceiptGuidePainter extends CustomPainter {
       size.height * 0.88,
     );
     final borderPaint = Paint()
-      ..color = AppColors.card.withValues(alpha: 0.78)
+      ..color = AppColors.primary.withValues(alpha: 0.78)
       ..strokeWidth = 1.2
       ..style = PaintingStyle.stroke;
     canvas.drawRRect(
@@ -890,6 +1169,58 @@ class _ReceiptGuidePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _LiveEdgePainter extends CustomPainter {
+  const _LiveEdgePainter({
+    required this.corners,
+    required this.previewAspectRatio,
+  });
+
+  final List<Offset> corners;
+  final double previewAspectRatio;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (corners.length != 4 || previewAspectRatio <= 0) return;
+    final scale = math.max(size.width / previewAspectRatio, size.height);
+    final imageWidth = previewAspectRatio * scale;
+    final imageHeight = scale;
+    final offsetX = (size.width - imageWidth) / 2;
+    final offsetY = (size.height - imageHeight) / 2;
+    final points = corners
+        .map(
+          (point) => Offset(
+            offsetX + point.dx * imageWidth,
+            offsetY + point.dy * imageHeight,
+          ),
+        )
+        .toList(growable: false);
+    final path = Path()..moveTo(points.first.dx, points.first.dy);
+    for (final point in points.skip(1)) {
+      path.lineTo(point.dx, point.dy);
+    }
+    path.close();
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = AppColors.primary.withValues(alpha: 0.12)
+        ..style = PaintingStyle.fill,
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = AppColors.primary
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_LiveEdgePainter oldDelegate) =>
+      oldDelegate.corners != corners ||
+      oldDelegate.previewAspectRatio != previewAspectRatio;
 }
 
 class _LogoAreaLabel extends StatelessWidget {
