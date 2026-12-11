@@ -201,10 +201,10 @@ class _ImageFramerDialogState extends State<ImageFramerDialog> {
                                       _transformController,
                                   minScale: 1.0,
                                   maxScale: 4.0,
-                                  boundaryMargin: const EdgeInsets.all(120),
+                                  boundaryMargin: const EdgeInsets.all(240),
                                   child: Image.memory(
                                     widget.imageBytes,
-                                    fit: BoxFit.cover,
+                                    fit: BoxFit.contain,
                                     errorBuilder: (context, error, stack) =>
                                         const Center(
                                           child: Icon(Icons.broken_image),

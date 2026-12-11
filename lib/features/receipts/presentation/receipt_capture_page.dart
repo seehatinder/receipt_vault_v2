@@ -42,6 +42,7 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
   bool _autoCrop = true;
   bool _autoSave = false;
   bool _multiScan = false;
+  bool _isBusiness = false;
   bool _isAnalyzingFrame = false;
   DateTime _lastFrameAnalyzedAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastLiveEdgeAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -58,9 +59,11 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
       if (!mounted) return;
       final autoSaveVal = ref.read(autoSaveReceiptProvider).valueOrNull ?? false;
       final multiScanVal = ref.read(multiReceiptScanProvider).valueOrNull ?? false;
+      final isBizVal = ref.read(settingsPreferencesProvider).businessExpense;
       setState(() {
         _autoSave = autoSaveVal;
         _multiScan = multiScanVal;
+        _isBusiness = isBizVal;
       });
     });
     unawaited(_initializeCamera());
@@ -319,6 +322,11 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
     }
   }
 
+  void _toggleBusiness(bool value) {
+    setState(() => _isBusiness = value);
+    ref.read(settingsPreferencesProvider).setBusinessExpense(value);
+  }
+
   Future<void> _ensureCameraReadyAndStream() async {
     if (!mounted) return;
     var controller = _cameraController;
@@ -557,7 +565,7 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
       total: result.total,
       currency: result.currency,
       sourceType: result.sourceType,
-      expenseType: preferences.businessExpense ? 'business' : 'personal',
+      expenseType: _isBusiness || preferences.businessExpense ? 'business' : 'personal',
       isSharedWithFamily: true,
       isLongStitch: result.isLongStitch,
       uploadedByUserId: profile?.id ?? 'local-user',
@@ -926,9 +934,11 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
               autoCrop: _autoCrop,
               autoSave: _autoSave,
               multiScan: _multiScan,
+              isBusiness: _isBusiness,
               onAutoCropChanged: _processing || _isCapturing ? null : _setAutoCrop,
               onAutoSaveChanged: (val) => unawaited(_toggleAutoSave(val)),
               onMultiScanChanged: (val) => unawaited(_toggleMultiScan(val)),
+              onBusinessChanged: _toggleBusiness,
             ),
             Container(
               decoration: const BoxDecoration(
@@ -1045,57 +1055,81 @@ class _QuickOptionsToolbar extends StatelessWidget {
     required this.autoCrop,
     required this.autoSave,
     required this.multiScan,
+    required this.isBusiness,
     required this.onAutoCropChanged,
     required this.onAutoSaveChanged,
     required this.onMultiScanChanged,
+    required this.onBusinessChanged,
   });
 
   final bool autoCrop;
   final bool autoSave;
   final bool multiScan;
+  final bool isBusiness;
   final ValueChanged<bool>? onAutoCropChanged;
   final ValueChanged<bool> onAutoSaveChanged;
   final ValueChanged<bool> onMultiScanChanged;
+  final ValueChanged<bool> onBusinessChanged;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: AppColors.card,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppColors.border),
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: _ToolbarTogglePill(
-              label: 'Auto-Crop',
-              icon: Icons.crop_free_rounded,
-              enabled: autoCrop,
-              onTap: onAutoCropChanged == null
-                  ? null
-                  : () => onAutoCropChanged!(!autoCrop),
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: _ToolbarTogglePill(
+                  label: 'Auto-Crop',
+                  icon: Icons.crop_free_rounded,
+                  enabled: autoCrop,
+                  onTap: onAutoCropChanged == null
+                      ? null
+                      : () => onAutoCropChanged!(!autoCrop),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _ToolbarTogglePill(
+                  label: 'Auto-Save',
+                  icon: Icons.bolt_rounded,
+                  enabled: autoSave,
+                  onTap: () => onAutoSaveChanged(!autoSave),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: _ToolbarTogglePill(
-              label: 'Auto-Save',
-              icon: Icons.bolt_rounded,
-              enabled: autoSave,
-              onTap: () => onAutoSaveChanged(!autoSave),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: _ToolbarTogglePill(
-              label: 'Batch Scan',
-              icon: Icons.layers_outlined,
-              enabled: multiScan,
-              onTap: () => onMultiScanChanged(!multiScan),
-            ),
+          const SizedBox(height: 5),
+          Row(
+            children: [
+              Expanded(
+                child: _ToolbarTogglePill(
+                  label: 'Batch Scan',
+                  icon: Icons.layers_outlined,
+                  enabled: multiScan,
+                  onTap: () => onMultiScanChanged(!multiScan),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _ToolbarTogglePill(
+                  label: isBusiness ? 'Business' : 'Personal',
+                  icon: isBusiness
+                      ? Icons.work_outline_rounded
+                      : Icons.person_outline_rounded,
+                  enabled: isBusiness,
+                  onTap: () => onBusinessChanged(!isBusiness),
+                ),
+              ),
+            ],
           ),
         ],
       ),

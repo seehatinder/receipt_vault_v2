@@ -105,10 +105,56 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
         : _provinces.first;
     _currency = widget.profile.currency == 'USD' ? 'USD' : 'CAD';
     _avatarBytes = widget.profile.avatarBytes;
+
+    _nameController.addListener(_onFieldChanged);
+    _emailController.addListener(_onFieldChanged);
+    _businessController.addListener(_onFieldChanged);
+    _budgetController.addListener(_onFieldChanged);
+  }
+
+  void _onFieldChanged() {
+    if (mounted) setState(() {});
+  }
+
+  bool get _isDirty {
+    final initialBudget = widget.profile.monthlyBudget == 0
+        ? ''
+        : widget.profile.monthlyBudget.toStringAsFixed(2);
+    final nameChanged = _nameController.text.trim() != widget.profile.fullName;
+    final emailChanged = _emailController.text.trim() != widget.profile.email;
+    final businessChanged =
+        _businessController.text.trim() != widget.profile.businessName;
+    final budgetChanged = _budgetController.text.trim() != initialBudget;
+    final provinceChanged = _province != widget.profile.province;
+    final currencyChanged = _currency != widget.profile.currency;
+    final avatarChanged = _avatarBytes != null &&
+        !_listEquals(_avatarBytes, widget.profile.avatarBytes);
+
+    return nameChanged ||
+        emailChanged ||
+        businessChanged ||
+        budgetChanged ||
+        provinceChanged ||
+        currencyChanged ||
+        avatarChanged;
+  }
+
+  bool _listEquals(Uint8List? a, Uint8List? b) {
+    if (a == null && b == null) return true;
+    if (a == null || b == null) return false;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   @override
   void dispose() {
+    _nameController.removeListener(_onFieldChanged);
+    _emailController.removeListener(_onFieldChanged);
+    _businessController.removeListener(_onFieldChanged);
+    _budgetController.removeListener(_onFieldChanged);
     _nameController.dispose();
     _emailController.dispose();
     _businessController.dispose();
@@ -313,184 +359,225 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
         constraints: const BoxConstraints(maxWidth: 680),
         child: Form(
           key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+          child: Column(
             children: [
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    children: [
-                      Stack(
-                        alignment: Alignment.bottomRight,
-                        children: [
-                          InkWell(
-                            onTap: _viewFullAvatar,
-                            borderRadius: BorderRadius.circular(999),
-                            child: ProfileAvatar(
-                              avatarBytes:
-                                  _avatarBytes ?? widget.profile.avatarBytes,
-                              initials: initialsForName(
-                                _nameController.text.isEmpty
-                                    ? widget.profile.fullName
-                                    : _nameController.text,
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                  children: [
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          children: [
+                            Stack(
+                              alignment: Alignment.bottomRight,
+                              children: [
+                                InkWell(
+                                  onTap: _viewFullAvatar,
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: ProfileAvatar(
+                                    avatarBytes:
+                                        _avatarBytes ?? widget.profile.avatarBytes,
+                                    initials: initialsForName(
+                                      _nameController.text.isEmpty
+                                          ? widget.profile.fullName
+                                          : _nameController.text,
+                                    ),
+                                    radius: 46,
+                                  ),
+                                ),
+                                IconButton.filled(
+                                  tooltip: 'Choose profile photo',
+                                  onPressed: _pickAvatar,
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: AppColors.primary,
+                                    foregroundColor: AppColors.onPrimary,
+                                  ),
+                                  icon: const Icon(Icons.photo_camera_rounded),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Profile photo (tap to view full picture)',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: AppColors.mutedText,
                               ),
-                              radius: 46,
                             ),
-                          ),
-                          IconButton.filled(
-                            tooltip: 'Choose profile photo',
-                            onPressed: _pickAvatar,
-                            style: IconButton.styleFrom(
-                              backgroundColor: AppColors.primary,
-                              foregroundColor: AppColors.onPrimary,
-                            ),
-                            icon: const Icon(Icons.photo_camera_rounded),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Profile photo (tap to view full picture)',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: AppColors.mutedText,
+                          ],
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 16),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Personal details',
+                              style: theme.textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 18),
+                            TextFormField(
+                              controller: _nameController,
+                              textCapitalization: TextCapitalization.words,
+                              decoration: const InputDecoration(
+                                labelText: 'Full Name',
+                                border: OutlineInputBorder(),
+                              ),
+                              validator: (value) =>
+                                  value == null || value.trim().isEmpty
+                                  ? 'Full name is required'
+                                  : null,
+                            ),
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              controller: _emailController,
+                              keyboardType: TextInputType.emailAddress,
+                              autofillHints: const [AutofillHints.email],
+                              decoration: const InputDecoration(
+                                labelText: 'Email',
+                                border: OutlineInputBorder(),
+                              ),
+                              validator: _emailValidator,
+                            ),
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              controller: _businessController,
+                              textCapitalization: TextCapitalization.words,
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'Business / Household Name (optional)',
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            DropdownButtonFormField<String>(
+                              initialValue: _province,
+                              decoration: const InputDecoration(
+                                labelText: 'Province / Tax Rate',
+                                border: OutlineInputBorder(),
+                              ),
+                              items: const [
+                                DropdownMenuItem(
+                                  value: 'Ontario',
+                                  child: Text('Ontario — 13%'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'Alberta',
+                                  child: Text('Alberta — 5%'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'British Columbia',
+                                  child: Text('BC — 12%'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'Quebec',
+                                  child: Text('Quebec — 14.975%'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'Nova Scotia',
+                                  child: Text('Nova Scotia — 15%'),
+                                ),
+                              ],
+                              onChanged: (value) {
+                                if (value != null) {
+                                  setState(() => _province = value);
+                                }
+                              },
+                            ),
+                            const SizedBox(height: 14),
+                            DropdownButtonFormField<String>(
+                              initialValue: _currency,
+                              decoration: const InputDecoration(
+                                labelText: 'Currency',
+                                border: OutlineInputBorder(),
+                              ),
+                              items: const [
+                                DropdownMenuItem(
+                                    value: 'CAD', child: Text('CAD')),
+                                DropdownMenuItem(
+                                    value: 'USD', child: Text('USD')),
+                              ],
+                              onChanged: (value) {
+                                if (value != null) {
+                                  setState(() => _currency = value);
+                                }
+                              },
+                            ),
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              controller: _budgetController,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              decoration: InputDecoration(
+                                labelText: 'Monthly Budget Target',
+                                prefixText:
+                                    _currency == 'CAD' ? 'CA\$ ' : 'US\$ ',
+                                border: const OutlineInputBorder(),
+                              ),
+                              validator: (value) {
+                                final text = value?.trim() ?? '';
+                                if (text.isEmpty) return null;
+                                final amount = double.tryParse(text);
+                                if (amount == null || amount < 0) {
+                                  return 'Enter a valid non-negative amount';
+                                }
+                                return null;
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 16),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Personal details',
-                        style: theme.textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 18),
-                      TextFormField(
-                        controller: _nameController,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(
-                          labelText: 'Full Name',
-                          border: OutlineInputBorder(),
-                        ),
-                        validator: (value) =>
-                            value == null || value.trim().isEmpty
-                            ? 'Full name is required'
-                            : null,
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: _emailController,
-                        keyboardType: TextInputType.emailAddress,
-                        autofillHints: const [AutofillHints.email],
-                        decoration: const InputDecoration(
-                          labelText: 'Email',
-                          border: OutlineInputBorder(),
-                        ),
-                        validator: _emailValidator,
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: _businessController,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(
-                          labelText: 'Business / Household Name (optional)',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      DropdownButtonFormField<String>(
-                        initialValue: _province,
-                        decoration: const InputDecoration(
-                          labelText: 'Province / Tax Rate',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'Ontario',
-                            child: Text('Ontario — 13%'),
+              Container(
+                decoration: const BoxDecoration(
+                  color: AppColors.card,
+                  border: Border(top: BorderSide(color: AppColors.border)),
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: (!_isDirty || _saving) ? null : _save,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: AppColors.onPrimary,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
                           ),
-                          DropdownMenuItem(
-                            value: 'Alberta',
-                            child: Text('Alberta — 5%'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'British Columbia',
-                            child: Text('BC — 12%'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Quebec',
-                            child: Text('Quebec — 14.975%'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Nova Scotia',
-                            child: Text('Nova Scotia — 15%'),
-                          ),
-                        ],
-                        onChanged: (value) {
-                          if (value != null) setState(() => _province = value);
-                        },
-                      ),
-                      const SizedBox(height: 14),
-                      DropdownButtonFormField<String>(
-                        initialValue: _currency,
-                        decoration: const InputDecoration(
-                          labelText: 'Currency',
-                          border: OutlineInputBorder(),
                         ),
-                        items: const [
-                          DropdownMenuItem(value: 'CAD', child: Text('CAD')),
-                          DropdownMenuItem(value: 'USD', child: Text('USD')),
-                        ],
-                        onChanged: (value) {
-                          if (value != null) setState(() => _currency = value);
-                        },
+                        child: _saving
+                            ? const SizedBox.square(
+                                dimension: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: AppColors.onPrimary,
+                                ),
+                              )
+                            : const Text(
+                                'Save Profile Changes',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14,
+                                ),
+                              ),
                       ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: _budgetController,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: InputDecoration(
-                          labelText: 'Monthly Budget Target',
-                          prefixText: _currency == 'CAD' ? 'CA\$ ' : 'US\$ ',
-                          border: const OutlineInputBorder(),
-                        ),
-                        validator: (value) {
-                          final text = value?.trim() ?? '';
-                          if (text.isEmpty) return null;
-                          final amount = double.tryParse(text);
-                          if (amount == null || amount < 0) {
-                            return 'Enter a valid non-negative amount';
-                          }
-                          return null;
-                        },
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 20),
-              FilledButton(
-                onPressed: _saving ? null : _save,
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: AppColors.onPrimary,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                ),
-                child: _saving
-                    ? const SizedBox.square(
-                        dimension: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text('Save Profile Changes'),
               ),
             ],
           ),

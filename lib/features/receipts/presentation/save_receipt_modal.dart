@@ -7,6 +7,7 @@ import 'package:receipt_vault_v2/data/providers.dart';
 import 'package:receipt_vault_v2/data/services/merchant_logo_service.dart';
 import 'package:receipt_vault_v2/data/services/receipt_ocr_service.dart';
 import 'package:receipt_vault_v2/features/receipts/presentation/receipt_attachment_preview.dart';
+import 'package:receipt_vault_v2/features/settings/presentation/settings_drawer.dart';
 import 'package:uuid/uuid.dart';
 
 class SaveReceiptModal extends ConsumerStatefulWidget {
@@ -46,6 +47,8 @@ class _SaveReceiptModalState extends ConsumerState<SaveReceiptModal> {
     _notes = TextEditingController();
     _date = result.receiptDate;
     _currency = result.currency;
+    final preferences = ref.read(settingsPreferencesProvider);
+    _expenseType = preferences.businessExpense ? 'business' : 'personal';
     _merchantLogoResult = result.merchantLogoResult;
     _items = result.items.map(_EditableItem.fromParsed).toList();
   }

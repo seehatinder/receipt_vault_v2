@@ -649,7 +649,7 @@ class _ClearDataDialogState extends State<_ClearDataDialog> {
         children: [
           Icon(Icons.delete_forever_rounded, color: Color(0xFFDC2626)),
           SizedBox(width: 8),
-          Text('Manage & Clear Data'),
+          Text('Clear Data'),
         ],
       ),
       content: SingleChildScrollView(
