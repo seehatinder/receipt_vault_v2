@@ -1,4 +1,3 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:receipt_vault_v2/app/main_shell.dart';
 import 'package:receipt_vault_v2/features/dashboard/presentation/household_dashboard_page.dart';
@@ -8,6 +7,7 @@ import 'package:receipt_vault_v2/features/receipts/presentation/receipt_capture_
 import 'package:receipt_vault_v2/features/receipts/presentation/receipt_detail_page.dart';
 import 'package:receipt_vault_v2/features/receipts/presentation/deleted_receipts_page.dart';
 import 'package:receipt_vault_v2/features/receipts/presentation/receipt_list_page.dart';
+import 'package:receipt_vault_v2/features/reports/presentation/reports_page.dart';
 import 'package:receipt_vault_v2/features/splash/presentation/splash_page.dart';
 
 final GoRouter appRouter = GoRouter(
@@ -55,8 +55,7 @@ final GoRouter appRouter = GoRouter(
           routes: [
             GoRoute(
               path: '/reports',
-              builder: (context, state) =>
-                  const _TabPlaceholderPage(title: 'Reports'),
+              builder: (context, state) => const ReportsPage(),
             ),
           ],
         ),
@@ -81,19 +80,3 @@ final GoRouter appRouter = GoRouter(
     ),
   ],
 );
-
-class _TabPlaceholderPage extends StatelessWidget {
-  const _TabPlaceholderPage({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Text(
-        '$title coming soon',
-        style: Theme.of(context).textTheme.titleMedium,
-      ),
-    );
-  }
-}
