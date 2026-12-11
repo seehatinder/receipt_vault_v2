@@ -45,10 +45,10 @@ void main() {
     final captureButton = find.bySemanticsLabel('Capture');
     final captureBounds = tester.getRect(captureButton);
     final navigationBarBounds = tester.getRect(find.byType(BottomAppBar));
-    expect(captureBounds.width, 68);
-    expect(captureBounds.height, 68);
+    expect(captureBounds.width, 74);
+    expect(captureBounds.height, 74);
     expect(captureBounds.bottom, closeTo(navigationBarBounds.bottom, 10));
-    expect(navigationBarBounds.top - captureBounds.top, closeTo(11, 2));
+    expect(navigationBarBounds.top - captureBounds.top, closeTo(17, 1));
     for (final label in ['Dashboard', 'Receipts', 'Family', 'Reports']) {
       expect(
         tester.getRect(find.byKey(ValueKey('navigation-item-$label'))).bottom,
@@ -58,7 +58,7 @@ void main() {
     final captureIcon = tester.widget<Icon>(
       find.byIcon(Icons.camera_alt_rounded),
     );
-    expect(captureIcon.size, 32);
+    expect(captureIcon.size, 34);
 
     await tester.tap(find.byTooltip('Open profile'));
     await tester.pumpAndSettle();

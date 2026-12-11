@@ -173,7 +173,7 @@ class _BottomNavigation extends StatelessWidget {
             bottom: 4,
             left: 0,
             right: 0,
-            height: 74,
+            height: 80,
             child: Center(child: _CaptureNavigationButton(onTap: onCapture)),
           ),
         ],
@@ -192,8 +192,8 @@ class _CaptureNavigationButton extends StatelessWidget {
     button: true,
     label: 'Capture',
     child: Container(
-      width: 68,
-      height: 68,
+      width: 74,
+      height: 74,
       decoration: BoxDecoration(
         color: AppColors.primary,
         shape: BoxShape.circle,
@@ -215,7 +215,7 @@ class _CaptureNavigationButton extends StatelessWidget {
           child: const Center(
             child: Icon(
               Icons.camera_alt_rounded,
-              size: 32,
+              size: 34,
               color: AppColors.onPrimary,
             ),
           ),
