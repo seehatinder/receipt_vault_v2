@@ -360,6 +360,39 @@ class _SaveReceiptModalState extends ConsumerState<SaveReceiptModal> {
                       ),
                       const SizedBox(height: 12),
                     ],
+                    if (widget.result.isAiProcessed) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.primaryContainer,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFFDE68A)),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.auto_awesome_rounded,
+                              size: 15,
+                              color: AppColors.darkGoldText,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              'AI Scan Enhanced Extraction',
+                              style: TextStyle(
+                                color: AppColors.darkGoldText,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     TextFormField(
                       controller: _merchant,
                       decoration: const InputDecoration(

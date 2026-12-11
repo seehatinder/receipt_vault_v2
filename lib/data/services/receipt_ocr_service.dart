@@ -101,6 +101,7 @@ class ReceiptCaptureResult {
     required this.attachments,
     required this.isLongStitch,
     this.merchantLogoResult,
+    this.isAiProcessed = false,
   });
 
   final String merchantName;
@@ -116,6 +117,30 @@ class ReceiptCaptureResult {
   final List<ReceiptAttachment> attachments;
   final bool isLongStitch;
   final MerchantLogoResult? merchantLogoResult;
+  final bool isAiProcessed;
+
+  ReceiptCaptureResult copyWith({
+    List<ReceiptAttachment>? attachments,
+    bool? isLongStitch,
+    bool? isAiProcessed,
+  }) {
+    return ReceiptCaptureResult(
+      merchantName: merchantName,
+      receiptNumber: receiptNumber,
+      receiptDate: receiptDate,
+      subtotal: subtotal,
+      tax: tax,
+      total: total,
+      currency: currency,
+      rawText: rawText,
+      items: items,
+      sourceType: sourceType,
+      attachments: attachments ?? this.attachments,
+      isLongStitch: isLongStitch ?? this.isLongStitch,
+      merchantLogoResult: merchantLogoResult,
+      isAiProcessed: isAiProcessed ?? this.isAiProcessed,
+    );
+  }
 }
 
 class ReceiptOcrService {
@@ -817,27 +842,4 @@ class _ReceiptTotals {
   final double subtotal;
   final double tax;
   final double total;
-}
-
-extension on ReceiptCaptureResult {
-  ReceiptCaptureResult copyWith({
-    List<ReceiptAttachment>? attachments,
-    bool? isLongStitch,
-  }) {
-    return ReceiptCaptureResult(
-      merchantName: merchantName,
-      receiptNumber: receiptNumber,
-      receiptDate: receiptDate,
-      subtotal: subtotal,
-      tax: tax,
-      total: total,
-      currency: currency,
-      rawText: rawText,
-      items: items,
-      sourceType: sourceType,
-      attachments: attachments ?? this.attachments,
-      isLongStitch: isLongStitch ?? this.isLongStitch,
-      merchantLogoResult: merchantLogoResult,
-    );
-  }
 }

@@ -12,6 +12,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:receipt_vault_v2/app/theme.dart';
 import 'package:receipt_vault_v2/data/database/app_database.dart';
 import 'package:receipt_vault_v2/data/providers.dart';
+import 'package:receipt_vault_v2/data/services/ai_receipt_service.dart';
 import 'package:receipt_vault_v2/data/services/receipt_edge_crop_service.dart';
 import 'package:receipt_vault_v2/data/services/receipt_ocr_service.dart';
 import 'package:receipt_vault_v2/features/receipts/presentation/receipt_edge_adjust_page.dart';
@@ -42,6 +43,7 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
   bool _autoCrop = true;
   bool _autoSave = false;
   bool _multiScan = false;
+  bool _aiScan = true;
   bool _isBusiness = false;
   bool _isAnalyzingFrame = false;
   DateTime _lastFrameAnalyzedAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -614,7 +616,7 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
       _processing = true;
     });
     try {
-      final result =
+      var result =
           await ReceiptOcrService(
             merchantLogoService: ref.read(merchantLogoServiceProvider),
           ).processImageSegments(
@@ -623,6 +625,22 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
             isLongStitch: files.length > 1,
             imageBytes: imageBytes,
           );
+
+      if (_aiScan && result.attachments.isNotEmpty) {
+        final firstBytes = result.attachments.first.fileBytes;
+        final aiResult = await const AiReceiptService().processReceiptWithAi(
+          imageBytes: firstBytes,
+          rawOcrText: result.rawText,
+          sourceType: sourceType,
+          isBusiness: _isBusiness,
+        );
+        if (aiResult != null) {
+          result = aiResult.copyWith(
+            attachments: result.attachments,
+            isLongStitch: result.isLongStitch,
+          );
+        }
+      }
 
       final autoSave = _autoSave;
       final multiScan = _multiScan;
@@ -934,10 +952,12 @@ class _ReceiptCapturePageState extends ConsumerState<ReceiptCapturePage>
               autoCrop: _autoCrop,
               autoSave: _autoSave,
               multiScan: _multiScan,
+              aiScan: _aiScan,
               isBusiness: _isBusiness,
               onAutoCropChanged: _processing || _isCapturing ? null : _setAutoCrop,
               onAutoSaveChanged: (val) => unawaited(_toggleAutoSave(val)),
               onMultiScanChanged: (val) => unawaited(_toggleMultiScan(val)),
+              onAiScanChanged: (val) => setState(() => _aiScan = val),
               onBusinessChanged: _toggleBusiness,
             ),
             Container(
@@ -1055,20 +1075,24 @@ class _QuickOptionsToolbar extends StatelessWidget {
     required this.autoCrop,
     required this.autoSave,
     required this.multiScan,
+    required this.aiScan,
     required this.isBusiness,
     required this.onAutoCropChanged,
     required this.onAutoSaveChanged,
     required this.onMultiScanChanged,
+    required this.onAiScanChanged,
     required this.onBusinessChanged,
   });
 
   final bool autoCrop;
   final bool autoSave;
   final bool multiScan;
+  final bool aiScan;
   final bool isBusiness;
   final ValueChanged<bool>? onAutoCropChanged;
   final ValueChanged<bool> onAutoSaveChanged;
   final ValueChanged<bool> onMultiScanChanged;
+  final ValueChanged<bool> onAiScanChanged;
   final ValueChanged<bool> onBusinessChanged;
 
   @override
@@ -1096,13 +1120,22 @@ class _QuickOptionsToolbar extends StatelessWidget {
                       : () => onAutoCropChanged!(!autoCrop),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
               Expanded(
                 child: _ToolbarTogglePill(
                   label: 'Auto-Save',
                   icon: Icons.bolt_rounded,
                   enabled: autoSave,
                   onTap: () => onAutoSaveChanged(!autoSave),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: _ToolbarTogglePill(
+                  label: 'Batch Scan',
+                  icon: Icons.layers_outlined,
+                  enabled: multiScan,
+                  onTap: () => onMultiScanChanged(!multiScan),
                 ),
               ),
             ],
@@ -1112,13 +1145,13 @@ class _QuickOptionsToolbar extends StatelessWidget {
             children: [
               Expanded(
                 child: _ToolbarTogglePill(
-                  label: 'Batch Scan',
-                  icon: Icons.layers_outlined,
-                  enabled: multiScan,
-                  onTap: () => onMultiScanChanged(!multiScan),
+                  label: 'AI Scan',
+                  icon: Icons.auto_awesome_rounded,
+                  enabled: aiScan,
+                  onTap: () => onAiScanChanged(!aiScan),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
               Expanded(
                 child: _ToolbarTogglePill(
                   label: isBusiness ? 'Business' : 'Personal',
