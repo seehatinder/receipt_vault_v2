@@ -9,6 +9,8 @@ import 'package:receipt_vault_v2/app/profile_avatar.dart';
 import 'package:receipt_vault_v2/app/theme.dart';
 import 'package:receipt_vault_v2/data/database/app_database.dart';
 import 'package:receipt_vault_v2/data/providers.dart';
+import 'package:receipt_vault_v2/shared/widgets/full_picture_viewer.dart';
+import 'package:receipt_vault_v2/shared/widgets/image_framer_dialog.dart';
 import 'package:uuid/uuid.dart';
 
 class EditProfilePage extends ConsumerWidget {
@@ -207,9 +209,20 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
             : CameraDevice.rear,
       );
       if (image == null) return;
-      final bytes = await image.readAsBytes();
-      if (bytes.isEmpty) return;
-      if (mounted) setState(() => _avatarBytes = bytes);
+      final rawBytes = await image.readAsBytes();
+      if (rawBytes.isEmpty) return;
+
+      if (!mounted) return;
+      final framedBytes = await ImageFramerDialog.show(
+        context,
+        imageBytes: rawBytes,
+        isCircular: true,
+        title: 'Frame Profile Photo',
+      );
+
+      if (framedBytes != null && mounted) {
+        setState(() => _avatarBytes = framedBytes);
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -220,6 +233,31 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
             ),
           );
       }
+    }
+  }
+
+  void _viewFullAvatar() {
+    final avatar = _avatarBytes ?? widget.profile.avatarBytes;
+    if (avatar != null && avatar.isNotEmpty) {
+      FullPictureViewer.show(
+        context,
+        imageBytes: avatar,
+        title: 'Profile Photo',
+        onFrameAdjust: () async {
+          final framed = await ImageFramerDialog.show(
+            context,
+            imageBytes: avatar,
+            isCircular: true,
+            title: 'Frame Profile Photo',
+          );
+          if (framed != null && mounted) {
+            setState(() => _avatarBytes = framed);
+          }
+        },
+        onChangePhoto: _pickAvatar,
+      );
+    } else {
+      _pickAvatar();
     }
   }
 
@@ -286,15 +324,19 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
                       Stack(
                         alignment: Alignment.bottomRight,
                         children: [
-                          ProfileAvatar(
-                            avatarBytes:
-                                _avatarBytes ?? widget.profile.avatarBytes,
-                            initials: initialsForName(
-                              _nameController.text.isEmpty
-                                  ? widget.profile.fullName
-                                  : _nameController.text,
+                          InkWell(
+                            onTap: _viewFullAvatar,
+                            borderRadius: BorderRadius.circular(999),
+                            child: ProfileAvatar(
+                              avatarBytes:
+                                  _avatarBytes ?? widget.profile.avatarBytes,
+                              initials: initialsForName(
+                                _nameController.text.isEmpty
+                                    ? widget.profile.fullName
+                                    : _nameController.text,
+                              ),
+                              radius: 46,
                             ),
-                            radius: 46,
                           ),
                           IconButton.filled(
                             tooltip: 'Choose profile photo',
@@ -309,7 +351,7 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Profile photo',
+                        'Profile photo (tap to view full picture)',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: AppColors.mutedText,
                         ),

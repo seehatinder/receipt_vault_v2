@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:receipt_vault_v2/app/theme.dart';
 import 'package:receipt_vault_v2/data/database/app_database.dart';
+import 'package:receipt_vault_v2/shared/widgets/full_picture_viewer.dart';
 import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
 
 class ReceiptAttachmentPreview extends StatelessWidget {
@@ -58,17 +59,24 @@ class ReceiptAttachmentPreview extends StatelessWidget {
                     canShowScrollHead: true,
                     canShowScrollStatus: true,
                   )
-                : ColoredBox(
-                    color: AppColors.appSurface,
-                    child: Image.memory(
-                      attachment.fileBytes,
-                      fit: BoxFit.contain,
-                      errorBuilder: (context, error, stackTrace) =>
-                          const Center(
-                            child: Text(
-                              'Could not display this receipt image.',
+                : InkWell(
+                    onTap: () => FullPictureViewer.show(
+                      context,
+                      imageBytes: attachment.fileBytes,
+                      title: attachment.fileName,
+                    ),
+                    child: ColoredBox(
+                      color: AppColors.appSurface,
+                      child: Image.memory(
+                        attachment.fileBytes,
+                        fit: BoxFit.contain,
+                        errorBuilder: (context, error, stackTrace) =>
+                            const Center(
+                              child: Text(
+                                'Could not display this receipt image.',
+                              ),
                             ),
-                          ),
+                      ),
                     ),
                   ),
           ),
