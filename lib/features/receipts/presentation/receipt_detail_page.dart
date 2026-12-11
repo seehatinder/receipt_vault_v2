@@ -26,10 +26,10 @@ class ReceiptDetailPage extends ConsumerWidget {
           state.valueOrNull == null
               ? const SizedBox.shrink()
               : IconButton(
-                  tooltip: 'Delete receipt',
-                  onPressed: () => _confirmDelete(context, ref),
-                  icon: const Icon(Icons.delete_outline_rounded),
-                ),
+              tooltip: 'Delete receipt',
+              onPressed: () => _confirmDelete(context, ref),
+              icon: const Icon(Icons.delete_outline_rounded),
+            ),
         ],
       ),
       body: state.when(

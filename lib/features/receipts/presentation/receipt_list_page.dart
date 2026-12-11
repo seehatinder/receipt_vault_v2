@@ -556,91 +556,125 @@ class _ReceiptTile extends StatelessWidget {
     final receipt = details.receipt;
     final textOnlyMatch = _matchesOnlyScannedText(query, details);
     return Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: CircleAvatar(
-          backgroundColor: AppColors.primaryContainer,
-          foregroundColor: AppColors.darkGoldText,
-          child: Icon(_sourceIcon(receipt.sourceType)),
-        ),
-        title: Row(
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
-              child: Text(
-                receipt.merchantName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w700),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => context.push('/receipts/${receipt.id}'),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: AppColors.softGoldSurface,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        _sourceIcon(receipt.sourceType),
+                        color: const Color(0xFFB45309),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            receipt.merchantName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: AppColors.onPrimary,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            NumberFormat.currency(name: receipt.currency)
+                                .format(receipt.total),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTheme.currencyTextStyle(
+                              const TextStyle(
+                                color: AppColors.onPrimary,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                DateFormat.yMMMd().format(receipt.receiptDate),
+                                style: const TextStyle(
+                                  color: AppColors.mutedText,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              _ExpenseTypePill(
+                                expenseType: receipt.expenseType,
+                              ),
+                              Text(
+                                '${details.items.length} items',
+                                style: const TextStyle(
+                                  color: AppColors.mutedText,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              if (textOnlyMatch)
+                                const Text(
+                                  'OCR match',
+                                  style: TextStyle(
+                                    color: AppColors.darkGoldText,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
+            const SizedBox(width: 4),
             IconButton(
               tooltip: 'Move to Deleted',
               onPressed: onDelete,
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints.tightFor(width: 40, height: 40),
-              icon: const Icon(Icons.delete_outline_rounded),
-            ),
-          ],
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${DateFormat.yMMMd().format(receipt.receiptDate)} · ${details.items.length} items'
-              '${receipt.isSharedWithFamily ? ' · Shared' : ' · Private'}',
-            ),
-            if (textOnlyMatch)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.softGoldSurface,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppColors.primaryContainer),
-                  ),
-                  child: const Text(
-                    'Matched in scanned text',
-                    style: TextStyle(
-                      color: AppColors.darkGoldText,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+              style: ButtonStyle(
+                foregroundColor: WidgetStateProperty.resolveWith(
+                  (states) =>
+                      states.contains(WidgetState.hovered) ||
+                          states.contains(WidgetState.pressed)
+                      ? const Color(0xFFDC2626)
+                      : const Color(0xFF9CA3AF),
                 ),
               ),
-          ],
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  NumberFormat.currency(name: receipt.currency)
-                      .format(receipt.total),
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                if (receipt.expenseType == ExpenseType.business.name)
-                  const Text(
-                    'Business',
-                    style: TextStyle(
-                      color: AppColors.businessBadgeText,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-              ],
+              icon: const Icon(Icons.delete_outline_rounded, size: 21),
             ),
           ],
         ),
-        onTap: () => context.push('/receipts/${receipt.id}'),
       ),
     );
   }
@@ -657,6 +691,34 @@ class _ReceiptTile extends StatelessWidget {
     ].any((field) => field.toLowerCase().contains(query));
     return !matchesOtherFields &&
         receipt.rawOcrText.toLowerCase().contains(query);
+  }
+}
+
+class _ExpenseTypePill extends StatelessWidget {
+  const _ExpenseTypePill({required this.expenseType});
+
+  final String expenseType;
+
+  @override
+  Widget build(BuildContext context) {
+    final isBusiness = expenseType == ExpenseType.business.name;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: isBusiness
+            ? AppColors.primaryContainer
+            : const Color(0xFFF3F4F6),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        isBusiness ? 'Business' : 'Personal',
+        style: TextStyle(
+          color: isBusiness ? const Color(0xFF92400E) : AppColors.mutedText,
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
   }
 }
 
