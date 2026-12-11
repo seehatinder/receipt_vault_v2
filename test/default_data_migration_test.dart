@@ -10,8 +10,59 @@ void main() {
     expect(await database.select(database.userProfiles).get(), isEmpty);
     expect(await database.select(database.familyGroups).get(), isEmpty);
     expect(await database.select(database.familyMembers).get(), isEmpty);
-    expect(database.schemaVersion, 3);
+    expect(database.schemaVersion, 7);
   });
+
+  test(
+    'version 5 receipt tables gain item code and stitched attachment columns',
+    () async {
+      final executor = NativeDatabase.memory(
+        setup: (database) {
+          database.execute('''
+          CREATE TABLE receipt_items (
+            id TEXT NOT NULL PRIMARY KEY,
+            receipt_id TEXT NOT NULL,
+            item_name TEXT NOT NULL,
+            quantity REAL NOT NULL DEFAULT 1.0,
+            unit_price REAL NOT NULL,
+            line_total REAL NOT NULL,
+            category_name TEXT NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0
+          )
+        ''');
+          database.execute('''
+          CREATE TABLE receipt_attachments (
+            id TEXT NOT NULL PRIMARY KEY,
+            receipt_id TEXT NOT NULL,
+            file_name TEXT NOT NULL,
+            mime_type TEXT NOT NULL,
+            segment_index INTEGER NOT NULL DEFAULT 0,
+            file_bytes BLOB NOT NULL,
+            created_at INTEGER NOT NULL
+          )
+        ''');
+          database.execute('PRAGMA user_version = 5');
+        },
+      );
+      final database = AppDatabase(executor: executor);
+      addTearDown(database.close);
+
+      final columns = await database
+          .customSelect('PRAGMA table_info(receipt_items)')
+          .get();
+      expect(
+        columns.map((row) => row.read<String>('name')),
+        contains('item_code'),
+      );
+      final attachmentColumns = await database
+          .customSelect('PRAGMA table_info(receipt_attachments)')
+          .get();
+      expect(
+        attachmentColumns.map((row) => row.read<String>('name')),
+        contains('is_stitched'),
+      );
+    },
+  );
 
   test('upgrade removes seeded records and preserves unrelated data', () async {
     final executor = NativeDatabase.memory(

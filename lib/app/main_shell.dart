@@ -84,74 +84,85 @@ class MainShell extends ConsumerWidget {
           child: SizedBox.expand(child: navigationShell),
         ),
       ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
-      floatingActionButton: isAddingFamilyMember
-          ? null
-          : FloatingActionButton(
-              tooltip: 'Capture receipt',
-              onPressed: () => context.go('/capture'),
-              backgroundColor: AppColors.primary,
-              foregroundColor: AppColors.onPrimary,
-              shape: const CircleBorder(
-                side: BorderSide(color: Colors.white, width: 3),
-              ),
-              child: const Icon(Icons.camera_alt_rounded),
-            ),
       bottomNavigationBar: isAddingFamilyMember
           ? null
           : _BottomNavigation(
               currentIndex: navigationShell.currentIndex,
               onTap: _goToBranch,
+              onCapture: () => context.go('/capture'),
             ),
     );
   }
 }
 
 class _BottomNavigation extends StatelessWidget {
-  const _BottomNavigation({required this.currentIndex, required this.onTap});
+  const _BottomNavigation({
+    required this.currentIndex,
+    required this.onTap,
+    required this.onCapture,
+  });
 
   final int currentIndex;
   final ValueChanged<int> onTap;
+  final VoidCallback onCapture;
 
   @override
-  Widget build(BuildContext context) {
-    return BottomAppBar(
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: BottomAppBar(
       color: AppColors.card,
       surfaceTintColor: Colors.transparent,
       elevation: 8,
       height: 78,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          _NavigationItem(
-            label: 'Dashboard',
-            icon: Icons.dashboard_rounded,
-            selected: currentIndex == 0,
-            onTap: () => onTap(0),
+          Expanded(
+            child: _NavigationItem(
+              label: 'Dashboard',
+              icon: Icons.dashboard_rounded,
+              selected: currentIndex == 0,
+              onTap: () => onTap(0),
+            ),
           ),
-          _NavigationItem(
-            label: 'Receipts',
-            icon: Icons.receipt_long_rounded,
-            selected: currentIndex == 1,
-            onTap: () => onTap(1),
+          Expanded(
+            child: _NavigationItem(
+              label: 'Receipts',
+              icon: Icons.receipt_long_rounded,
+              selected: currentIndex == 1,
+              onTap: () => onTap(1),
+            ),
           ),
-          const Expanded(child: SizedBox()),
-          _NavigationItem(
-            label: 'Family',
-            icon: Icons.groups_rounded,
-            selected: currentIndex == 2,
-            onTap: () => onTap(2),
+          Expanded(
+            child: _NavigationItem(
+              label: 'Scan',
+              icon: Icons.camera_alt_rounded,
+              selected: false,
+              isCapture: true,
+              onTap: onCapture,
+            ),
           ),
-          _NavigationItem(
-            label: 'Reports',
-            icon: Icons.bar_chart_rounded,
-            selected: currentIndex == 3,
-            onTap: () => onTap(3),
+          Expanded(
+            child: _NavigationItem(
+              label: 'Family',
+              icon: Icons.groups_rounded,
+              selected: currentIndex == 2,
+              onTap: () => onTap(2),
+            ),
+          ),
+          Expanded(
+            child: _NavigationItem(
+              label: 'Reports',
+              icon: Icons.bar_chart_rounded,
+              selected: currentIndex == 3,
+              onTap: () => onTap(3),
+            ),
           ),
         ],
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _NavigationItem extends StatelessWidget {
@@ -160,56 +171,65 @@ class _NavigationItem extends StatelessWidget {
     required this.icon,
     required this.selected,
     required this.onTap,
+    this.isCapture = false,
   });
 
   final String label;
   final IconData icon;
   final bool selected;
   final VoidCallback onTap;
+  final bool isCapture;
 
   @override
   Widget build(BuildContext context) {
     final activeColor = selected ? AppColors.onPrimary : AppColors.mutedText;
 
-    return Expanded(
-      child: Semantics(
-        button: true,
-        selected: selected,
-        label: label,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: onTap,
-          child: SizedBox(
-            height: 68,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? AppColors.primaryContainer
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Icon(icon, size: 22, color: activeColor),
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: SizedBox(
+          height: 68,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                width: isCapture ? 42 : 52,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: isCapture
+                      ? AppColors.primary
+                      : selected
+                      ? AppColors.primaryContainer
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(isCapture ? 12 : 999),
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: activeColor,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  ),
+                alignment: Alignment.center,
+                child: Icon(
+                  icon,
+                  size: 22,
+                  color: isCapture ? AppColors.onPrimary : activeColor,
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: isCapture ? AppColors.onPrimary : activeColor,
+                  fontWeight: selected || isCapture
+                      ? FontWeight.w700
+                      : FontWeight.w500,
+                ),
+              ),
+            ],
           ),
         ),
       ),

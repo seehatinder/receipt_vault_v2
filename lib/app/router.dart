@@ -4,6 +4,9 @@ import 'package:receipt_vault_v2/app/main_shell.dart';
 import 'package:receipt_vault_v2/features/dashboard/presentation/household_dashboard_page.dart';
 import 'package:receipt_vault_v2/features/family/presentation/family_group_page.dart';
 import 'package:receipt_vault_v2/features/profile/presentation/edit_profile_page.dart';
+import 'package:receipt_vault_v2/features/receipts/presentation/receipt_capture_page.dart';
+import 'package:receipt_vault_v2/features/receipts/presentation/receipt_detail_page.dart';
+import 'package:receipt_vault_v2/features/receipts/presentation/receipt_list_page.dart';
 import 'package:receipt_vault_v2/features/splash/presentation/splash_page.dart';
 
 final GoRouter appRouter = GoRouter(
@@ -26,8 +29,7 @@ final GoRouter appRouter = GoRouter(
           routes: [
             GoRoute(
               path: '/receipts',
-              builder: (context, state) =>
-                  const _TabPlaceholderPage(title: 'Receipts'),
+              builder: (context, state) => const ReceiptListPage(),
             ),
           ],
         ),
@@ -60,7 +62,12 @@ final GoRouter appRouter = GoRouter(
     ),
     GoRoute(
       path: '/capture',
-      builder: (context, state) => const _PlaceholderPage(title: 'Capture'),
+      builder: (context, state) => const ReceiptCapturePage(),
+    ),
+    GoRoute(
+      path: '/receipts/:receiptId',
+      builder: (context, state) =>
+          ReceiptDetailPage(receiptId: state.pathParameters['receiptId']!),
     ),
     GoRoute(
       path: '/profile',
@@ -80,25 +87,6 @@ class _TabPlaceholderPage extends StatelessWidget {
       child: Text(
         '$title coming soon',
         style: Theme.of(context).textTheme.titleMedium,
-      ),
-    );
-  }
-}
-
-class _PlaceholderPage extends StatelessWidget {
-  const _PlaceholderPage({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: Center(
-        child: Text(
-          '$title coming soon',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
       ),
     );
   }
