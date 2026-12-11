@@ -12,6 +12,7 @@ import 'package:receipt_vault_v2/data/repositories/receipt_repository.dart';
 
 enum _ReportTimeframe { thisMonth, last3Months, yearToDate, allTime }
 enum _ReportScope { all, personal, business }
+enum _MerchantSort { bySpend, byFrequency }
 
 class ReportsPage extends ConsumerStatefulWidget {
   const ReportsPage({super.key});
@@ -23,6 +24,7 @@ class ReportsPage extends ConsumerStatefulWidget {
 class _ReportsPageState extends ConsumerState<ReportsPage> {
   _ReportTimeframe _timeframe = _ReportTimeframe.thisMonth;
   _ReportScope _scope = _ReportScope.all;
+  _MerchantSort _merchantSort = _MerchantSort.bySpend;
 
   @override
   Widget build(BuildContext context) {
@@ -32,24 +34,37 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
 
     final receiptsState = ref.watch(receiptsStreamProvider);
     final allReceipts = receiptsState.valueOrNull ?? const [];
-    final filteredReceipts = _filterReceipts(allReceipts, _timeframe, _scope);
 
-    final totalSpend = filteredReceipts.fold<double>(
+    final filteredReceipts = _filterReceipts(allReceipts, _timeframe, _scope);
+    final previousPeriodReceipts =
+        _filterPreviousPeriodReceipts(allReceipts, _timeframe, _scope);
+
+    final currentTotal = filteredReceipts.fold<double>(
       0.0,
       (sum, r) => sum + r.receipt.total,
     );
-    final personalSpend = filteredReceipts
-        .where((r) => r.receipt.expenseType == 'personal')
-        .fold<double>(0.0, (sum, r) => sum + r.receipt.total);
-    final businessSpend = filteredReceipts
+    final previousTotal = previousPeriodReceipts.fold<double>(
+      0.0,
+      (sum, r) => sum + r.receipt.total,
+    );
+    final spendDelta = currentTotal - previousTotal;
+    final deltaPercent = previousTotal > 0
+        ? (spendDelta / previousTotal) * 100
+        : (currentTotal > 0 ? 100.0 : 0.0);
+
+    final monthlyData = _calculateMonthlyTrends(filteredReceipts);
+    final topMerchants =
+        _calculateTopMerchants(filteredReceipts, _merchantSort);
+    final categoryTaxBreakdown =
+        _calculateCategoryTaxBreakdown(filteredReceipts);
+
+    final totalTaxPaid = filteredReceipts.fold<double>(
+      0.0,
+      (sum, r) => sum + r.receipt.tax,
+    );
+    final totalBusinessSpend = filteredReceipts
         .where((r) => r.receipt.expenseType == 'business')
         .fold<double>(0.0, (sum, r) => sum + r.receipt.total);
-    final receiptCount = filteredReceipts.length;
-    final avgSpend = receiptCount > 0 ? totalSpend / receiptCount : 0.0;
-
-    final categoryBreakdown = _calculateCategoryBreakdown(filteredReceipts);
-    final topMerchants = _calculateTopMerchants(filteredReceipts);
-    final monthlyTrends = _calculateMonthlyTrends(filteredReceipts);
 
     return Scaffold(
       backgroundColor: AppColors.appSurface,
@@ -60,32 +75,35 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
           const SizedBox(height: 14),
           _buildFilterBar(context),
           const SizedBox(height: 16),
-          _buildExecutiveSummaryStrip(
+          _buildMonthOverMonthComparisonCard(
             context,
-            totalSpend: totalSpend,
-            receiptCount: receiptCount,
-            avgSpend: avgSpend,
-            personalSpend: personalSpend,
-            businessSpend: businessSpend,
+            currentTotal: currentTotal,
+            previousTotal: previousTotal,
+            spendDelta: spendDelta,
+            deltaPercent: deltaPercent,
+            monthlyData: monthlyData,
             currencySymbol: currencySymbol,
           ),
           const SizedBox(height: 18),
-          _buildCategoryBreakdownCard(
-            context,
-            categories: categoryBreakdown,
-            totalSpend: totalSpend,
-            currencySymbol: currencySymbol,
-          ),
-          const SizedBox(height: 18),
-          _buildTopMerchantsCard(
+          _buildMerchantLeaderboardCard(
             context,
             merchants: topMerchants,
+            currentSort: _merchantSort,
+            onSortChanged: (sort) => setState(() => _merchantSort = sort),
             currencySymbol: currencySymbol,
           ),
           const SizedBox(height: 18),
-          _buildMonthlyTrendCard(
+          _buildTaxAndCategoryVarianceCard(
             context,
-            monthlyData: monthlyTrends,
+            categories: categoryTaxBreakdown,
+            totalTaxPaid: totalTaxPaid,
+            totalBusinessSpend: totalBusinessSpend,
+            currencySymbol: currencySymbol,
+          ),
+          const SizedBox(height: 18),
+          _buildStatementExportCard(
+            context,
+            receipts: filteredReceipts,
             currencySymbol: currencySymbol,
           ),
         ],
@@ -98,47 +116,52 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
     List<ReceiptWithDetails> filteredReceipts,
     String currencySymbol,
   ) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      crossAxisAlignment: CrossAxisAlignment.center,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Spending Reports',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 22,
-                    ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Financial Reports',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 22,
+                        ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Audit summaries, tax deductibles & trends',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: AppColors.mutedText,
+                        ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 2),
-              Text(
-                'Analytics & exportable financial summary',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: AppColors.mutedText,
-                    ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        FilledButton.icon(
-          onPressed: () => _exportCsv(filteredReceipts, currencySymbol),
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.primary,
-            foregroundColor: AppColors.onPrimary,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
             ),
-          ),
-          icon: const Icon(Icons.download_rounded, size: 18),
-          label: const Text(
-            'Export CSV',
-            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
-          ),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              onPressed: () => _exportCsv(filteredReceipts, currencySymbol),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: AppColors.onPrimary,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: const Icon(Icons.download_rounded, size: 18),
+              label: const Text(
+                'Export CSV',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -155,25 +178,29 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
               _TimeframeChip(
                 label: 'This Month',
                 selected: _timeframe == _ReportTimeframe.thisMonth,
-                onTap: () => setState(() => _timeframe = _ReportTimeframe.thisMonth),
+                onTap: () =>
+                    setState(() => _timeframe = _ReportTimeframe.thisMonth),
               ),
               const SizedBox(width: 6),
               _TimeframeChip(
                 label: 'Last 3 Months',
                 selected: _timeframe == _ReportTimeframe.last3Months,
-                onTap: () => setState(() => _timeframe = _ReportTimeframe.last3Months),
+                onTap: () =>
+                    setState(() => _timeframe = _ReportTimeframe.last3Months),
               ),
               const SizedBox(width: 6),
               _TimeframeChip(
                 label: 'Year to Date',
                 selected: _timeframe == _ReportTimeframe.yearToDate,
-                onTap: () => setState(() => _timeframe = _ReportTimeframe.yearToDate),
+                onTap: () =>
+                    setState(() => _timeframe = _ReportTimeframe.yearToDate),
               ),
               const SizedBox(width: 6),
               _TimeframeChip(
                 label: 'All Time',
                 selected: _timeframe == _ReportTimeframe.allTime,
-                onTap: () => setState(() => _timeframe = _ReportTimeframe.allTime),
+                onTap: () =>
+                    setState(() => _timeframe = _ReportTimeframe.allTime),
               ),
             ],
           ),
@@ -204,217 +231,29 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
     );
   }
 
-  Widget _buildExecutiveSummaryStrip(
+  Widget _buildMonthOverMonthComparisonCard(
     BuildContext context, {
-    required double totalSpend,
-    required int receiptCount,
-    required double avgSpend,
-    required double personalSpend,
-    required double businessSpend,
+    required double currentTotal,
+    required double previousTotal,
+    required double spendDelta,
+    required double deltaPercent,
+    required List<_MonthlyTrendItem> monthlyData,
     required String currencySymbol,
   }) {
-    final totalFormatted = _formatCurrency(totalSpend, currencySymbol);
-    final avgFormatted = _formatCurrency(avgSpend, currencySymbol);
-    final personalFormatted = _formatCurrency(personalSpend, currencySymbol);
-    final businessFormatted = _formatCurrency(businessSpend, currencySymbol);
+    final isIncrease = spendDelta > 0;
+    final deltaBadgeBg = isIncrease
+        ? AppColors.primaryContainer
+        : const Color(0xFFDCFCE7);
+    final deltaBadgeText = isIncrease
+        ? AppColors.darkGoldText
+        : const Color(0xFF166534);
+    final deltaSign = isIncrease ? '+' : '';
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isWide = constraints.maxWidth > 580;
-
-        final totalCard = Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: AppColors.softGoldSurface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFFFDE68A)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'TOTAL SPEND',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: AppColors.darkGoldText,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.8,
-                        ),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryContainer,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      '$receiptCount ${receiptCount == 1 ? 'receipt' : 'receipts'}',
-                      style: const TextStyle(
-                        color: AppColors.darkGoldText,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                totalFormatted,
-                style: AppTheme.currencyTextStyle(
-                  Theme.of(context).textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.onPrimary,
-                      ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Avg. $avgFormatted per receipt',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: AppColors.mutedText,
-                      fontSize: 12,
-                    ),
-              ),
-            ],
-          ),
-        );
-
-        final splitCard = Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: AppColors.card,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'PERSONAL vs. BUSINESS',
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: AppColors.mutedText,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.8,
-                    ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF3F4F6),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Text(
-                            'Personal',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.onPrimary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          personalFormatted,
-                          style: AppTheme.currencyTextStyle(
-                            const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
-                              color: AppColors.onPrimary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    width: 1,
-                    height: 32,
-                    color: AppColors.border,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.primaryContainer,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Text(
-                            'Business',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.darkGoldText,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          businessFormatted,
-                          style: AppTheme.currencyTextStyle(
-                            const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
-                              color: AppColors.darkGoldText,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-
-        if (isWide) {
-          return Row(
-            children: [
-              Expanded(child: totalCard),
-              const SizedBox(width: 12),
-              Expanded(child: splitCard),
-            ],
-          );
-        }
-
-        return Column(
-          children: [
-            totalCard,
-            const SizedBox(height: 10),
-            splitCard,
-          ],
-        );
-      },
+    final maxMonthSpend = monthlyData.fold<double>(
+      0.0,
+      (maxVal, m) => math.max(maxVal, m.totalSpend),
     );
-  }
 
-  Widget _buildCategoryBreakdownCard(
-    BuildContext context, {
-    required List<_ReportCategoryItem> categories,
-    required double totalSpend,
-    required String currencySymbol,
-  }) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -429,84 +268,155 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Spending by Category',
+                'Month-over-Month Comparison',
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w800,
                       color: AppColors.onPrimary,
                     ),
               ),
-              if (categories.isNotEmpty)
-                Text(
-                  '${categories.length} categories',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: AppColors.mutedText,
-                      ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: deltaBadgeBg,
+                  borderRadius: BorderRadius.circular(12),
                 ),
+                child: Text(
+                  '$deltaSign${_formatCurrency(spendDelta, currencySymbol)} ($deltaSign${deltaPercent.toStringAsFixed(1)}%)',
+                  style: TextStyle(
+                    color: deltaBadgeText,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 14),
-          if (categories.isEmpty)
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.softGoldSurface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFFDE68A)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Active Period',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: AppColors.darkGoldText,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _formatCurrency(currentTotal, currencySymbol),
+                        style: AppTheme.currencyTextStyle(
+                          const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16,
+                            color: AppColors.onPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF9FAFB),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Prior Period',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: AppColors.mutedText,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _formatCurrency(previousTotal, currencySymbol),
+                        style: AppTheme.currencyTextStyle(
+                          const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 16,
+                            color: AppColors.onPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'PERIODIC TREND BREAKDOWN',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: AppColors.mutedText,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.8,
+                ),
+          ),
+          const SizedBox(height: 10),
+          if (monthlyData.isEmpty)
             _buildEmptyReportState(context)
           else
             Column(
               children: [
-                for (final cat in categories) ...[
+                for (final month in monthlyData) ...[
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    padding: const EdgeInsets.symmetric(vertical: 5),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Row(
-                              children: [
-                                Container(
-                                  width: 10,
-                                  height: 10,
-                                  decoration: BoxDecoration(
-                                    color: cat.color,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  cat.name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  '(${cat.itemCount} ${cat.itemCount == 1 ? 'item' : 'items'})',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.mutedText,
-                                  ),
-                                ),
-                              ],
+                            Text(
+                              month.label,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                                color: AppColors.onPrimary,
+                              ),
                             ),
                             Text(
-                              '${_formatCurrency(cat.amount, currencySymbol)} (${(cat.percentage * 100).toStringAsFixed(0)}%)',
+                              '${_formatCurrency(month.totalSpend, currencySymbol)} (${month.count} ${month.count == 1 ? 'receipt' : 'receipts'})',
                               style: AppTheme.currencyTextStyle(
                                 const TextStyle(
                                   fontWeight: FontWeight.w800,
-                                  fontSize: 13,
+                                  fontSize: 12,
                                   color: AppColors.onPrimary,
                                 ),
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 5),
                         ClipRRect(
                           borderRadius: BorderRadius.circular(999),
                           child: LinearProgressIndicator(
-                            value: cat.percentage.clamp(0.0, 1.0),
+                            value: maxMonthSpend > 0
+                                ? (month.totalSpend / maxMonthSpend).clamp(0.0, 1.0)
+                                : 0.0,
                             minHeight: 7,
                             backgroundColor: const Color(0xFFF3F4F6),
-                            color: cat.color,
+                            color: AppColors.primary,
                           ),
                         ),
                       ],
@@ -520,9 +430,11 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
     );
   }
 
-  Widget _buildTopMerchantsCard(
+  Widget _buildMerchantLeaderboardCard(
     BuildContext context, {
     required List<_MerchantReportItem> merchants,
+    required _MerchantSort currentSort,
+    required ValueChanged<_MerchantSort> onSortChanged,
     required String currencySymbol,
   }) {
     return Container(
@@ -539,19 +451,47 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Top Merchants',
+                'Merchant Leaderboard',
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w800,
                       color: AppColors.onPrimary,
                     ),
               ),
-              if (merchants.isNotEmpty)
-                Text(
-                  'Top ${merchants.length}',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: AppColors.mutedText,
-                      ),
+              SegmentedButton<_MerchantSort>(
+                showSelectedIcon: false,
+                style: ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  padding: const WidgetStatePropertyAll(
+                    EdgeInsets.symmetric(horizontal: 6),
+                  ),
+                  textStyle: const WidgetStatePropertyAll(
+                    TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+                  ),
+                  backgroundColor: WidgetStateProperty.resolveWith(
+                    (states) => states.contains(WidgetState.selected)
+                        ? AppColors.primaryContainer
+                        : AppColors.card,
+                  ),
+                  foregroundColor:
+                      const WidgetStatePropertyAll(AppColors.onPrimary),
+                  side: const WidgetStatePropertyAll(
+                    BorderSide(color: AppColors.border),
+                  ),
                 ),
+                segments: const [
+                  ButtonSegment(
+                    value: _MerchantSort.bySpend,
+                    label: Text('By Spend'),
+                  ),
+                  ButtonSegment(
+                    value: _MerchantSort.byFrequency,
+                    label: Text('By Frequency'),
+                  ),
+                ],
+                selected: {currentSort},
+                onSelectionChanged: (selection) =>
+                    onSortChanged(selection.first),
+              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -570,19 +510,25 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                           width: 28,
                           height: 28,
                           decoration: BoxDecoration(
-                            color: AppColors.softGoldSurface,
+                            color: i == 0
+                                ? AppColors.primaryContainer
+                                : const Color(0xFFF3F4F6),
                             borderRadius: BorderRadius.circular(8),
                             border: Border.all(
-                              color: const Color(0xFFFDE68A),
+                              color: i == 0
+                                  ? const Color(0xFFFDE68A)
+                                  : AppColors.border,
                             ),
                           ),
                           alignment: Alignment.center,
                           child: Text(
-                            '${i + 1}',
-                            style: const TextStyle(
-                              fontSize: 12,
+                            '#${i + 1}',
+                            style: TextStyle(
+                              fontSize: 11,
                               fontWeight: FontWeight.w800,
-                              color: AppColors.darkGoldText,
+                              color: i == 0
+                                  ? AppColors.darkGoldText
+                                  : AppColors.onPrimary,
                             ),
                           ),
                         ),
@@ -636,16 +582,13 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
     );
   }
 
-  Widget _buildMonthlyTrendCard(
+  Widget _buildTaxAndCategoryVarianceCard(
     BuildContext context, {
-    required List<_MonthlyTrendItem> monthlyData,
+    required List<_ReportCategoryTaxItem> categories,
+    required double totalTaxPaid,
+    required double totalBusinessSpend,
     required String currencySymbol,
   }) {
-    final maxMonthSpend = monthlyData.fold<double>(
-      0.0,
-      (maxVal, m) => math.max(maxVal, m.totalSpend),
-    );
-
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -660,28 +603,86 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Monthly Spend Breakdown',
+                'Category Variance & Tax Deductibles',
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w800,
                       color: AppColors.onPrimary,
                     ),
               ),
-              if (monthlyData.isNotEmpty)
-                Text(
-                  '${monthlyData.length} ${monthlyData.length == 1 ? 'month' : 'months'}',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: AppColors.mutedText,
-                      ),
-                ),
             ],
           ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.softGoldSurface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFFDE68A)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Total Tax Paid',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: AppColors.darkGoldText,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _formatCurrency(totalTaxPaid, currencySymbol),
+                        style: AppTheme.currencyTextStyle(
+                          const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                            color: AppColors.onPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(width: 1, height: 32, color: const Color(0xFFFDE68A)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Business Deductible',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: AppColors.darkGoldText,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _formatCurrency(totalBusinessSpend, currencySymbol),
+                        style: AppTheme.currencyTextStyle(
+                          const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                            color: AppColors.darkGoldText,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 14),
-          if (monthlyData.isEmpty)
+          if (categories.isEmpty)
             _buildEmptyReportState(context)
           else
             Column(
               children: [
-                for (final month in monthlyData) ...[
+                for (final cat in categories) ...[
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Column(
@@ -690,20 +691,74 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              month.label,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13,
-                                color: AppColors.onPrimary,
-                              ),
+                            Row(
+                              children: [
+                                Container(
+                                  width: 10,
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    color: cat.color,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  cat.name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ],
                             ),
                             Text(
-                              '${_formatCurrency(month.totalSpend, currencySymbol)} (${month.count} ${month.count == 1 ? 'receipt' : 'receipts'})',
+                              _formatCurrency(cat.totalSpend, currencySymbol),
                               style: AppTheme.currencyTextStyle(
                                 const TextStyle(
                                   fontWeight: FontWeight.w800,
-                                  fontSize: 12,
+                                  fontSize: 13,
+                                  color: AppColors.onPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryContainer,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                'Business: ${_formatCurrency(cat.businessSpend, currencySymbol)}',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.darkGoldText,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF3F4F6),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                'Personal: ${_formatCurrency(cat.personalSpend, currencySymbol)}',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
                                   color: AppColors.onPrimary,
                                 ),
                               ),
@@ -714,12 +769,10 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                         ClipRRect(
                           borderRadius: BorderRadius.circular(999),
                           child: LinearProgressIndicator(
-                            value: maxMonthSpend > 0
-                                ? (month.totalSpend / maxMonthSpend).clamp(0.0, 1.0)
-                                : 0.0,
-                            minHeight: 7,
+                            value: cat.percentage.clamp(0.0, 1.0),
+                            minHeight: 6,
                             backgroundColor: const Color(0xFFF3F4F6),
-                            color: AppColors.primary,
+                            color: cat.color,
                           ),
                         ),
                       ],
@@ -733,18 +786,102 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
     );
   }
 
+  Widget _buildStatementExportCard(
+    BuildContext context, {
+    required List<ReceiptWithDetails> receipts,
+    required String currencySymbol,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.assignment_outlined,
+                color: AppColors.darkGoldText,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Audit Statement & Data Export',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.onPrimary,
+                    ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Export full itemized receipt spreadsheets or copy clean plaintext audit statements formatted for accounting.',
+            style: TextStyle(fontSize: 12, color: AppColors.mutedText),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () => _exportCsv(receipts, currencySymbol),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: AppColors.onPrimary,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.table_chart_outlined, size: 18),
+                  label: const Text(
+                    'Export CSV',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _copyTextSummary(receipts, currencySymbol),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.onPrimary,
+                    side: const BorderSide(color: AppColors.border),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.copy_all_rounded, size: 18),
+                  label: const Text(
+                    'Copy Statement',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildEmptyReportState(BuildContext context) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 18),
+        padding: const EdgeInsets.symmetric(vertical: 16),
         child: Column(
           children: [
             const Icon(
               Icons.analytics_outlined,
-              size: 38,
+              size: 34,
               color: AppColors.mutedText,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             const Text(
               'No data for selected filter',
               style: TextStyle(
@@ -753,22 +890,22 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                 fontSize: 13,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 2),
             const Text(
               'Scan receipts or adjust filter settings above.',
-              style: TextStyle(fontSize: 12, color: AppColors.mutedText),
+              style: TextStyle(fontSize: 11, color: AppColors.mutedText),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             FilledButton.icon(
               onPressed: () => context.push('/capture'),
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 foregroundColor: AppColors.onPrimary,
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
               ),
-              icon: const Icon(Icons.camera_alt_rounded, size: 16),
-              label: const Text('Scan Receipt'),
+              icon: const Icon(Icons.camera_alt_rounded, size: 15),
+              label: const Text('Scan Receipt', style: TextStyle(fontSize: 12)),
             ),
           ],
         ),
@@ -812,18 +949,69 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
     }).toList();
   }
 
-  List<_ReportCategoryItem> _calculateCategoryBreakdown(
+  List<ReceiptWithDetails> _filterPreviousPeriodReceipts(
+    List<ReceiptWithDetails> receipts,
+    _ReportTimeframe timeframe,
+    _ReportScope scope,
+  ) {
+    final now = DateTime.now();
+    return receipts.where((r) {
+      final receipt = r.receipt;
+
+      if (scope == _ReportScope.personal && receipt.expenseType != 'personal') {
+        return false;
+      }
+      if (scope == _ReportScope.business && receipt.expenseType != 'business') {
+        return false;
+      }
+
+      if (timeframe == _ReportTimeframe.thisMonth) {
+        final prevMonth = now.month == 1 ? 12 : now.month - 1;
+        final prevYear = now.month == 1 ? now.year - 1 : now.year;
+        if (receipt.receiptDate.year != prevYear ||
+            receipt.receiptDate.month != prevMonth) {
+          return false;
+        }
+      } else if (timeframe == _ReportTimeframe.last3Months) {
+        final startPrev = now.subtract(const Duration(days: 180));
+        final endPrev = now.subtract(const Duration(days: 90));
+        if (receipt.receiptDate.isBefore(startPrev) ||
+            receipt.receiptDate.isAfter(endPrev)) {
+          return false;
+        }
+      } else if (timeframe == _ReportTimeframe.yearToDate) {
+        final prevYear = now.year - 1;
+        if (receipt.receiptDate.year != prevYear) {
+          return false;
+        }
+      } else {
+        return false;
+      }
+
+      return true;
+    }).toList();
+  }
+
+  List<_ReportCategoryTaxItem> _calculateCategoryTaxBreakdown(
     List<ReceiptWithDetails> receipts,
   ) {
     final totals = <String, double>{};
-    final counts = <String, int>{};
+    final businessTotals = <String, double>{};
+    final personalTotals = <String, double>{};
     double grandTotal = 0;
 
     for (final r in receipts) {
+      final isBiz = r.receipt.expenseType == 'business';
       if (r.items.isEmpty) {
         totals['Uncategorized'] =
             (totals['Uncategorized'] ?? 0) + r.receipt.total;
-        counts['Uncategorized'] = (counts['Uncategorized'] ?? 0) + 1;
+        if (isBiz) {
+          businessTotals['Uncategorized'] =
+              (businessTotals['Uncategorized'] ?? 0) + r.receipt.total;
+        } else {
+          personalTotals['Uncategorized'] =
+              (personalTotals['Uncategorized'] ?? 0) + r.receipt.total;
+        }
         grandTotal += r.receipt.total;
       } else {
         for (final item in r.items) {
@@ -831,7 +1019,11 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
               ? 'Uncategorized'
               : item.categoryName.trim();
           totals[name] = (totals[name] ?? 0) + item.lineTotal;
-          counts[name] = (counts[name] ?? 0) + 1;
+          if (isBiz) {
+            businessTotals[name] = (businessTotals[name] ?? 0) + item.lineTotal;
+          } else {
+            personalTotals[name] = (personalTotals[name] ?? 0) + item.lineTotal;
+          }
           grandTotal += item.lineTotal;
         }
       }
@@ -840,21 +1032,23 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
     if (grandTotal <= 0) return const [];
 
     final list = totals.entries.map((entry) {
-      return _ReportCategoryItem(
+      return _ReportCategoryTaxItem(
         name: entry.key,
-        amount: entry.value,
+        totalSpend: entry.value,
+        businessSpend: businessTotals[entry.key] ?? 0.0,
+        personalSpend: personalTotals[entry.key] ?? 0.0,
         percentage: entry.value / grandTotal,
-        itemCount: counts[entry.key] ?? 0,
         color: _getCategoryColor(entry.key),
       );
     }).toList();
 
-    list.sort((a, b) => b.amount.compareTo(a.amount));
+    list.sort((a, b) => b.totalSpend.compareTo(a.totalSpend));
     return list;
   }
 
   List<_MerchantReportItem> _calculateTopMerchants(
     List<ReceiptWithDetails> receipts,
+    _MerchantSort sort,
   ) {
     final totals = <String, double>{};
     final counts = <String, int>{};
@@ -877,7 +1071,15 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
       );
     }).toList();
 
-    list.sort((a, b) => b.totalSpend.compareTo(a.totalSpend));
+    if (sort == _MerchantSort.bySpend) {
+      list.sort((a, b) => b.totalSpend.compareTo(a.totalSpend));
+    } else {
+      list.sort((a, b) {
+        final cmp = b.count.compareTo(a.count);
+        return cmp != 0 ? cmp : b.totalSpend.compareTo(a.totalSpend);
+      });
+    }
+
     return list.take(5).toList();
   }
 
@@ -899,7 +1101,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
       );
     }
 
-    final sortedKeys = totals.keys.toList()..sort();
+    final sortedKeys = totals.keys.toList()..sort((a, b) => b.compareTo(a));
     return sortedKeys.map((key) {
       final dt = dates[key]!;
       return _MonthlyTrendItem(
@@ -936,11 +1138,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
     String currencySymbol,
   ) async {
     if (receipts.isEmpty) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(content: Text('No receipts available to export.')),
-        );
+      _showMessengerSnackBar('No receipts available to export.');
       return;
     }
 
@@ -963,6 +1161,46 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
     final csvContent = buffer.toString();
     await Clipboard.setData(ClipboardData(text: csvContent));
 
+    _showMessengerSnackBar(
+      'CSV report copied to clipboard! (${receipts.length} receipts exported)',
+    );
+  }
+
+  Future<void> _copyTextSummary(
+    List<ReceiptWithDetails> receipts,
+    String currencySymbol,
+  ) async {
+    if (receipts.isEmpty) {
+      _showMessengerSnackBar('No receipts available for statement.');
+      return;
+    }
+
+    final total = receipts.fold<double>(0.0, (sum, r) => sum + r.receipt.total);
+    final totalTax = receipts.fold<double>(0.0, (sum, r) => sum + r.receipt.tax);
+    final personal = receipts
+        .where((r) => r.receipt.expenseType == 'personal')
+        .fold<double>(0.0, (sum, r) => sum + r.receipt.total);
+    final business = receipts
+        .where((r) => r.receipt.expenseType == 'business')
+        .fold<double>(0.0, (sum, r) => sum + r.receipt.total);
+
+    final statement = '''
+--- RECEIPTVAULT FINANCIAL AUDIT STATEMENT ---
+Generated: ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now())}
+Timeframe: ${_timeframe.name} | Scope: ${_scope.name}
+Total Receipts Scanned: ${receipts.length}
+Total Spend: ${_formatCurrency(total, currencySymbol)}
+Personal Expenses: ${_formatCurrency(personal, currencySymbol)}
+Business Expenses (Tax Deductible): ${_formatCurrency(business, currencySymbol)}
+Total Tax Paid: ${_formatCurrency(totalTax, currencySymbol)}
+----------------------------------------------
+''';
+
+    await Clipboard.setData(ClipboardData(text: statement));
+    _showMessengerSnackBar('Text audit statement copied to clipboard!');
+  }
+
+  void _showMessengerSnackBar(String text) {
     if (!mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger != null) {
@@ -970,9 +1208,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: Text(
-              'CSV report copied to clipboard! (${receipts.length} receipts exported)',
-            ),
+            content: Text(text),
             duration: const Duration(seconds: 4),
           ),
         );
@@ -988,19 +1224,21 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
   }
 }
 
-class _ReportCategoryItem {
-  const _ReportCategoryItem({
+class _ReportCategoryTaxItem {
+  const _ReportCategoryTaxItem({
     required this.name,
-    required this.amount,
+    required this.totalSpend,
+    required this.businessSpend,
+    required this.personalSpend,
     required this.percentage,
-    required this.itemCount,
     required this.color,
   });
 
   final String name;
-  final double amount;
+  final double totalSpend;
+  final double businessSpend;
+  final double personalSpend;
   final double percentage;
-  final int itemCount;
   final Color color;
 }
 
