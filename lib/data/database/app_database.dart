@@ -177,7 +177,7 @@ class AppDatabase extends _$AppDatabase {
       );
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -237,6 +237,9 @@ class AppDatabase extends _$AppDatabase {
       if (from >= 8 && from < 9) {
         await migrator.addColumn(appSettings, appSettings.autoSaveReceipt);
         await migrator.addColumn(appSettings, appSettings.multiReceiptScan);
+      }
+      if (from >= 8 && from < 10) {
+        await migrator.addColumn(appSettings, appSettings.hasCompletedProfileSetup);
       }
     },
     beforeOpen: (details) async {
