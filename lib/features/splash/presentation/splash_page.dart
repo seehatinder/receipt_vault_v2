@@ -1,25 +1,33 @@
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:receipt_vault_v2/app/theme.dart';
+import 'package:receipt_vault_v2/data/providers.dart';
 
-class SplashPage extends StatefulWidget {
+class SplashPage extends ConsumerStatefulWidget {
   const SplashPage({super.key});
 
   @override
-  State<SplashPage> createState() => _SplashPageState();
+  ConsumerState<SplashPage> createState() => _SplashPageState();
 }
 
-class _SplashPageState extends State<SplashPage> {
+class _SplashPageState extends ConsumerState<SplashPage> {
   Timer? _navigationTimer;
 
   @override
   void initState() {
     super.initState();
-    _navigationTimer = Timer(const Duration(seconds: 2), () {
+    _navigationTimer = Timer(const Duration(seconds: 2), () async {
+      if (!mounted) return;
+      final hasCompleted = await ref.read(hasCompletedProfileSetupProvider.future);
       if (mounted) {
-        context.go('/dashboard');
+        if (hasCompleted) {
+          context.go('/dashboard');
+        } else {
+          context.go('/create-profile');
+        }
       }
     });
   }

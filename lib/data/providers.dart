@@ -64,6 +64,10 @@ final multiReceiptScanProvider = StreamProvider<bool>((ref) {
   return ref.watch(receiptRepositoryProvider).watchMultiReceiptScan();
 });
 
+final hasCompletedProfileSetupProvider = StreamProvider<bool>((ref) {
+  return ref.watch(receiptRepositoryProvider).watchHasCompletedProfileSetup();
+});
+
 final purgeExpiredDeletedReceiptsProvider = FutureProvider<void>((ref) async {
   final retentionDays = await ref.watch(trashRetentionDaysProvider.future);
   await ref

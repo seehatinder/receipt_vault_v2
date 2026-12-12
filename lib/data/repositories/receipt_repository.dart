@@ -481,6 +481,7 @@ class ReceiptRepository {
                 trashRetentionDays: 30,
                 autoSaveReceipt: false,
                 multiReceiptScan: false,
+                hasCompletedProfileSetup: false,
               ),
         );
   }
@@ -502,6 +503,8 @@ class ReceiptRepository {
             trashRetentionDays: Value(days),
             autoSaveReceipt: Value(existing?.autoSaveReceipt ?? false),
             multiReceiptScan: Value(existing?.multiReceiptScan ?? false),
+            hasCompletedProfileSetup:
+                Value(existing?.hasCompletedProfileSetup ?? false),
           ),
         );
   }
@@ -520,6 +523,8 @@ class ReceiptRepository {
             trashRetentionDays: Value(existing?.trashRetentionDays ?? 30),
             autoSaveReceipt: Value(enabled),
             multiReceiptScan: Value(existing?.multiReceiptScan ?? false),
+            hasCompletedProfileSetup:
+                Value(existing?.hasCompletedProfileSetup ?? false),
           ),
         );
   }
@@ -538,6 +543,27 @@ class ReceiptRepository {
             trashRetentionDays: Value(existing?.trashRetentionDays ?? 30),
             autoSaveReceipt: Value(existing?.autoSaveReceipt ?? false),
             multiReceiptScan: Value(enabled),
+            hasCompletedProfileSetup:
+                Value(existing?.hasCompletedProfileSetup ?? false),
+          ),
+        );
+  }
+
+  Stream<bool> watchHasCompletedProfileSetup() {
+    return watchAppSettings().map((settings) => settings.hasCompletedProfileSetup);
+  }
+
+  Future<void> updateHasCompletedProfileSetup(bool completed) async {
+    final existing = await (_database.select(_database.appSettings)
+          ..where((settings) => settings.id.equals(1)))
+        .getSingleOrNull();
+    await _database.into(_database.appSettings).insertOnConflictUpdate(
+          AppSettingsCompanion.insert(
+            id: const Value(1),
+            trashRetentionDays: Value(existing?.trashRetentionDays ?? 30),
+            autoSaveReceipt: Value(existing?.autoSaveReceipt ?? false),
+            multiReceiptScan: Value(existing?.multiReceiptScan ?? false),
+            hasCompletedProfileSetup: Value(completed),
           ),
         );
   }

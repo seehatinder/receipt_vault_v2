@@ -3,6 +3,7 @@ import 'package:receipt_vault_v2/app/main_shell.dart';
 import 'package:receipt_vault_v2/features/dashboard/presentation/household_dashboard_page.dart';
 import 'package:receipt_vault_v2/features/export/presentation/export_page.dart';
 import 'package:receipt_vault_v2/features/family/presentation/family_group_page.dart';
+import 'package:receipt_vault_v2/features/onboarding/create_profile_page.dart';
 import 'package:receipt_vault_v2/features/profile/presentation/edit_profile_page.dart';
 import 'package:receipt_vault_v2/features/receipts/presentation/receipt_capture_page.dart';
 import 'package:receipt_vault_v2/features/receipts/presentation/receipt_detail_page.dart';
@@ -64,6 +65,10 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: '/reports',
       redirect: (context, state) => '/export',
+    ),
+    GoRoute(
+      path: '/create-profile',
+      builder: (context, state) => const CreateProfilePage(),
     ),
     GoRoute(
       path: '/capture',

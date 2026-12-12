@@ -143,6 +143,8 @@ class AppSettings extends Table {
       boolean().withDefault(const Constant(false))();
   BoolColumn get multiReceiptScan =>
       boolean().withDefault(const Constant(false))();
+  BoolColumn get hasCompletedProfileSetup =>
+      boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
